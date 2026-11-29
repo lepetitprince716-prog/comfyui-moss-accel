@@ -575,6 +575,41 @@ class Tcfg15PlanTest(unittest.TestCase):
         )
 
 
+class Tcfg15ReusePlanTest(unittest.TestCase):
+    """20-NFE and 19-NFE zero-training Base presets using front-anchored v-space guidance reuse + 6 unguided tail steps."""
+
+    def test_pinned_20_nfe_plan_and_v_space(self):
+        settings = plan.PRESETS["tcfg_15_reuse20"]
+        self.assertIs(settings.cache_space, plan.CacheSpace.V)
+        p = plan.plan_steps(15, settings)
+        self.assertEqual(text(p), "FFCFCFCCFNNNNNN")
+        self.assertEqual([i for i, a in enumerate(p) if a is A.FULL], [0, 1, 3, 5, 8])
+        self.assertEqual(plan.forward_count(p), 20)
+        self.assertAlmostEqual(plan.saved_fraction(p), 10 / 30, places=6)
+
+    def test_pinned_19_nfe_plan_and_v_space(self):
+        settings = plan.PRESETS["tcfg_15_reuse19"]
+        self.assertIs(settings.cache_space, plan.CacheSpace.V)
+        p = plan.plan_steps(15, settings)
+        self.assertEqual(text(p), "FFCFCCFCCNNNNNN")
+        self.assertEqual([i for i, a in enumerate(p) if a is A.FULL], [0, 1, 3, 6])
+        self.assertEqual(plan.forward_count(p), 19)
+        self.assertAlmostEqual(plan.saved_fraction(p), 11 / 30, places=6)
+
+    def test_falls_back_to_tcfg_15_below_15_steps_or_partial_denoise(self):
+        for name in ("tcfg_15_reuse20", "tcfg_15_reuse19"):
+            for steps in (8, 12, 14):
+                with self.subTest(preset=name, steps=steps):
+                    self.assertEqual(
+                        plan.plan_steps(steps, plan.PRESETS[name]),
+                        plan.plan_steps(steps, plan.PRESETS["tcfg_15"]),
+                    )
+            self.assertEqual(
+                plan.plan_steps(15, plan.PRESETS[name], 0.6),
+                plan.plan_steps(15, plan.PRESETS["tcfg_15"], 0.6),
+            )
+
+
 class PinnedSigmasTest(unittest.TestCase):
     def test_default_15_step_pins_cutoff_and_strictly_descends(self):
         s = plan.pinned_tcfg_sigmas(15, 9, 0.701, 5.0)

@@ -52,9 +52,11 @@ UI 工作流另带一组默认旁路的同种子 A/B 对照模块（跑 `25 + 9`
 | `fast_50` | 0.24 | 分段（`SSCSSF` → `SCSCSCSF` → `CNNNNF`） | 回退 `fast` | 回退 `fast` | 回退 `fast` | 回退 `fast` | 31/60, 48% | **48/100, 52%** |
 | `tcfg_20` | 0.65 | 截断 CFG（前 65% 全量 + 尾段 `N`，≥16 步） | 回退 `fast` | 回退 `fast` | **33/40, 18%**（相对 50 步 3.0×） | 42/50, 16% | 50/60, 17% | 83/100, 17% |
 | `tcfg_15` | 0.60 | 15 步截断 CFG（配合重启 AB2，前 60% 全量 + 尾段 `N`，≥12 步） | 回退 `fast` | **24/30, 20%**（相对 50 步 4.0×） | 32/40, 20% | 40/50, 20% | 48/60, 20% | 80/100, 20% |
+| `tcfg_15_reuse20` | 0.13 | 前段稳锚速度空间 CFG 复用 + 6 步重启 AB2 尾段（`FFCFCFCCFNNNNNN`，≥15 步） | 回退 `tcfg_15` | **20/30, 33%**（相对 50 步 5.0×） | — | — | — | — |
+| `tcfg_15_reuse19` | 0.13 | 激进 19 NFE 复用（`FFCFCCFCCNNNNNN`，≥15 步） | 回退 `tcfg_15` | **19/30, 37%**（相对 50 步 5.3×） | — | — | — | — |
 | `refine` | 0.2 | `N` | 仅用于局部去噪段 | | | | | |
 
-24 NFE（相对 50 步 Base 约 4.0× 零训练提速）推荐在 `SamplerCustomAdvanced` 中组合：`MOSSImageAccelerate(preset="tcfg_15")` + `MOSSPinnedTCFGScheduler(steps=15, guided_steps=9, cutoff_sigma=0.701, shift=5.0)` + `MOSSRestartedAB2Sampler(cfg_cutoff_sigma=0.701, ratio_cap=0.50)`；若叠加强风格 LoRA 需要最高构图稳健度，切回 `tcfg_20`（33 NFE，约 3.0×）。
+20 NFE（相对 50 步 Base 约 5.0× 零训练提速，叠加 BF16 `torch.compile` 实测 **1.89 s / 11.4×**）或 24 NFE（约 4.0×）推荐在 `SamplerCustomAdvanced` 中组合：`MOSSImageAccelerate(preset="tcfg_15_reuse20"` 或 `"tcfg_15")` + `MOSSPinnedTCFGScheduler(steps=15, guided_steps=9, cutoff_sigma=0.701, shift=5.0)` + `MOSSRestartedAB2Sampler(cfg_cutoff_sigma=0.701, ratio_cap=0.50)`；若叠加强风格 LoRA 需要最高构图稳健度，切回 `tcfg_20`（33 NFE，约 3.0×）。
 
 相同排程下，若 `S` 步只做零阶保持（`hold`），底图锐度会跌至 `0.951`；改为 `x0` 空间按 `sigma` 线性外推（`linear`）后，锐度回到 `1.006`，耗时与漂移不变。
 
@@ -109,6 +111,7 @@ RTX 5080 + ComfyUI 0.46.0，MOSS-Image `int8` ConvRot，`er_sde` / `simple`，CF
 | `t_base50`（金标） | 100 | 15.82 s | 1.0× | — | — | — | — | 0.2192 |
 | `tcfg_20` | 33 | — | 约 3.0× | 0.8836 | +4.14 % | +6.21 % | -4.96 % | 0.2459 |
 | `ab2_restart_24` | 24 | 3.98 s | 约 4.0× | 0.8604 | +9.65 % | +0.92 % | +1.48 % | 0.2092 |
+| `tcfg_15_reuse20`（`[0,1,3,5,8]`） | **20** | **3.36 s** | **约 4.7×** | **0.8333** | **+11.55 %** | **+7.25 %** | **+2.70 %** | **0.2454** |
 | `euler_24`（同节点，不用 AB2） | 24 | 4.01 s | — | 0.8292 | — | — | -8.41 % | 0.2728 |
 
 `832 × 1248` 竖构图场景 12 格（叠加风格 LoRA）：
@@ -118,10 +121,12 @@ RTX 5080 + ComfyUI 0.46.0，MOSS-Image `int8` ConvRot，`er_sde` / `simple`，CF
 | `t_base50` | 100 | 21.56 s | 1.0× | — | 0/12 |
 | `tcfg_20` | 33 | 7.41 s | 2.91× | 0.9482 | 0/12 |
 | `ab2_cap05_24` | 24 | 5.50 s | 3.92× | 0.9011 | 0/8（裸模型与 retro90s OVA LoRA） |
+| `tcfg_15_reuse20` | **20** | **4.75 s**（常规）/ **1.89 s**（BF16 `torch.compile`） | **4.54×** / **11.4×** | **0.8642**（对 24 NFE `0.931`） | **0/8**（裸模型与 retro90s OVA LoRA；总 11/12 干净） |
+| `tcfg_15_reuse19` | **19** | **4.48 s**（常规） | **4.81×** | **0.8618**（对 24 NFE `0.928`） | **0/8**（裸模型与 retro90s OVA LoRA；总 11/12 干净） |
 
-`ab2_cap05_24` 为 `MOSSRestartedAB2Sampler(ratio_cap 0.50)` 配钉住的 15 步网格。在高调厚涂类强风格 LoRA 下，4 张里有 1 张道具扭转；强风格 LoRA 下以稳健为先时请切回 `tcfg_20`，用最后约 1.0× 提速换稳定。另有 `1024 × 1024` 近景手脚审计 12 格：四个方案共 24/24 张五指手势干净；`ab2_cap05_24` 将近景 `lap512` 过冲从 `+17.55%` 降至 `+5.75%`，实际耗时 `4.32 s` 对 `16.61 s`，提速 `3.84×`。
+`ab2_cap05_24` 为 `MOSSRestartedAB2Sampler(ratio_cap 0.50)` 配钉住的 15 步网格；`tcfg_15_reuse20` 在 `[0, 1, 3, 5, 8]` 步跑完整 CFG（保留第 `1` 步锁构图，跳过第 `1` 步会让 `normLap` 飙至 `+44.6%`）、在 `[2, 4, 6, 7]` 步复用速度空间引导差，尾段走 6 步无引导重启 AB2。叠加纯 BF16 `torch.compile(mode="default", dynamic=True)` 可额外白嫖 **1.78×** 单步提速（`90.3 ms/NFE`，对原生 `r = 0.984–0.990`），将 `832 × 1248` 压到 **`2.21 s`**（24 NFE）与 **`1.89 s`**（20 NFE）。在高调厚涂类强风格 LoRA 下，24 NFE 与 20 NFE 同为 4 张里 1 张道具扭转；强风格 LoRA 下以稳健为先时请切回 `tcfg_20`。另有 `1024 × 1024` 近景手脚审计 12 格：四个方案共 24/24 张五指手势干净；`ab2_cap05_24` 将近景 `lap512` 过冲从 `+17.55%` 降至 `+5.75%`，实际耗时 `4.32 s` 对 `16.61 s`，提速 `3.84×`。
 
-与同一底模上的其他方案相比：Apache-2.0 且零训练，不需要在显存里保留隐藏状态缓存（Spectrum 为 GPL-3.0，靠缓存隐藏状态拿到 2–2.5×）；也没有模式塌缩与照片化（Base 上的 SFT DMD LoRA：`r=0.515`，`normLap=-60.8%`，`r_s0_s1=0.506`）。对应工作流为 `workflows/moss_base_tcfg20.api.json` 与 `workflows/moss_base_ab2_24nfe.api.json`。
+与同一底模上的其他方案相比：Apache-2.0 且零训练，不需要在显存里保留隐藏状态缓存（Spectrum 为 GPL-3.0，靠缓存隐藏状态拿到 2–2.5×）；也没有模式塌缩与照片化（Base 上的 SFT DMD LoRA：`r=0.515`，`normLap=-60.8%`，`r_s0_s1=0.506`）。对应工作流为 `workflows/moss_base_tcfg20.api.json`、`workflows/moss_base_ab2_24nfe.api.json` 与 `workflows/moss_base_ab2_20nfe.api.json`。
 
 ## 局部去噪与等效步数密度
 

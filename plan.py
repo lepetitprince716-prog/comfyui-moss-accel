@@ -98,6 +98,14 @@ class Settings:
 
 
 _FAST_PRESET = Settings.parse(0.36, "CSF", SkipMode.LINEAR.value)
+_TCFG_15_PRESET = Settings(
+    warmup=0.60,
+    pattern=(Action.UNGUIDED,),
+    stages=((1.0, (Action.UNGUIDED,)),),
+    tail=(Action.UNGUIDED,),
+    min_steps=12,
+    fallback=_FAST_PRESET,
+)
 
 PRESETS: dict[str, Settings | None] = {
     "off": None,
@@ -136,13 +144,29 @@ PRESETS: dict[str, Settings | None] = {
     ),
     # Truncated-CFG 15-step Base schedule paired with MOSSRestartedAB2Sampler + MOSSPinnedTCFGScheduler:
     # 9 full-CFG steps (sigma 1.0 -> 0.701) + 6 unguided positive-only steps (24/30 forwards, ~4.0x faster than 50-step Base).
-    "tcfg_15": Settings(
-        warmup=0.60,
-        pattern=(Action.UNGUIDED,),
-        stages=((1.0, (Action.UNGUIDED,)),),
-        tail=(Action.UNGUIDED,),
-        min_steps=12,
-        fallback=_FAST_PRESET,
+    "tcfg_15": _TCFG_15_PRESET,
+    # 20-NFE zero-training Base schedule (5.0x vs 50-step eager, 11.4x with BF16 torch.compile):
+    # keeps dense full-CFG on steps [0, 1] to lock composition, then reuses velocity-space guidance on [2, 4, 6, 7]
+    # with full refreshes at [3, 5, 8], followed by 6 unguided restarted-AB2 tail steps (FFCFCFCCFNNNNNN = 20/30 forwards).
+    "tcfg_15_reuse20": Settings(
+        warmup=0.13,
+        pattern=(Action.COND, Action.FULL),
+        cache_space=CacheSpace.V,
+        stages=((1.0, (Action.COND, Action.FULL, Action.COND, Action.FULL, Action.COND, Action.COND, Action.FULL)),),
+        tail=(Action.UNGUIDED,) * 6,
+        min_steps=15,
+        fallback=_TCFG_15_PRESET,
+    ),
+    # 19-NFE zero-training Base schedule (~5.3x vs 50-step eager):
+    # full CFG on steps [0, 1, 3, 6], velocity-space guidance reuse on [2, 4, 5, 7, 8], and 6 unguided tail steps (FFCFCCFCCNNNNNN).
+    "tcfg_15_reuse19": Settings(
+        warmup=0.13,
+        pattern=(Action.COND, Action.FULL),
+        cache_space=CacheSpace.V,
+        stages=((1.0, (Action.COND, Action.FULL, Action.COND, Action.COND, Action.FULL, Action.COND, Action.COND)),),
+        tail=(Action.UNGUIDED,) * 6,
+        min_steps=15,
+        fallback=_TCFG_15_PRESET,
     ),
     # For a second, partial-denoise pass (upscale, hires fix). The base image is already composed, so after a short
     # warmup every step runs the positive prompt only. On a full-denoise pass it changes the content.

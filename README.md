@@ -52,9 +52,11 @@ The UI file also holds an A/B module that runs the same seeds through the plain 
 | `fast_50` | 0.24 | phased (`SSCSSF` → `SCSCSCSF` → `CNNNNF`) | — (`fast`) | — (`fast`) | — (`fast`) | — (`fast`) | 31/60, 48% | **48/100, 52%** |
 | `tcfg_20` | 0.65 | truncated CFG (`N` after 65% full warmup, ≥16 steps) | — (`fast`) | — (`fast`) | **33/40, 18%** (3.0× vs 50st) | 42/50, 16% | 50/60, 17% | 83/100, 17% |
 | `tcfg_15` | 0.60 | truncated CFG for 15-step restarted AB2 (`N` after 60% full warmup, ≥12 steps) | — (`fast`) | **24/30, 20%** (4.0× vs 50st) | 32/40, 20% | 40/50, 20% | 48/60, 20% | 80/100, 20% |
+| `tcfg_15_reuse20` | 0.13 | front-anchored v-space CFG reuse + 6 unguided AB2 tail (`FFCFCFCCFNNNNNN`, ≥15 steps) | — (`tcfg_15`) | **20/30, 33%** (5.0× vs 50st) | — | — | — | — |
+| `tcfg_15_reuse19` | 0.13 | aggressive front-anchored v-space reuse (`FFCFCCFCCNNNNNN`, ≥15 steps) | — (`tcfg_15`) | **19/30, 37%** (5.3× vs 50st) | — | — | — | — |
 | `refine` | 0.2 | `N` | [partial denoise only](#refine) | | | | | |
 
-For the 24-NFE (~4.0×) zero-training `MOSS-Image-Base` workflow, pair `MOSSImageAccelerate(preset="tcfg_15")` with `MOSSPinnedTCFGScheduler(steps=15, guided_steps=9, cutoff_sigma=0.701, shift=5.0)` and `MOSSRestartedAB2Sampler(cfg_cutoff_sigma=0.701, ratio_cap=0.50)` inside `SamplerCustomAdvanced`. Use `tcfg_20` (33 NFE, ~3.0×) when maximum stability is needed under strong style LoRAs.
+For the 20-NFE (~5.0× eager, **1.89 s / 11.4×** with BF16 `torch.compile`) or 24-NFE (~4.0×) zero-training `MOSS-Image-Base` workflow, pair `MOSSImageAccelerate(preset="tcfg_15_reuse20"` or `"tcfg_15")` with `MOSSPinnedTCFGScheduler(steps=15, guided_steps=9, cutoff_sigma=0.701, shift=5.0)` and `MOSSRestartedAB2Sampler(cfg_cutoff_sigma=0.701, ratio_cap=0.50)` inside `SamplerCustomAdvanced`. Use `tcfg_20` (33 NFE, ~3.0×) when maximum stability is needed under strong style LoRAs.
 
 Sampling time follows the forward count closely, since a forward is almost all of a step. [Measured](#measured) has the times and the image checks.
 
@@ -135,6 +137,7 @@ These two recipes are calibration, not distillation: no LoRA, no cached teacher 
 | `t_base50` (gold) | 100 | 15.82 s | 1.0× | — | — | — | — | 0.2192 |
 | `tcfg_20` | 33 | — | ~3.0× | 0.8836 | +4.14 % | +6.21 % | -4.96 % | 0.2459 |
 | `ab2_restart_24` | 24 | 3.98 s | ~4.0× | 0.8604 | +9.65 % | +0.92 % | +1.48 % | 0.2092 |
+| `tcfg_15_reuse20` (`[0,1,3,5,8]`) | **20** | **3.36 s** | **~4.7×** | **0.8333** | **+11.55 %** | **+7.25 %** | **+2.70 %** | **0.2454** |
 | `euler_24` (same knots, no AB2) | 24 | 4.01 s | — | 0.8292 | — | — | -8.41 % | 0.2728 |
 
 12 cells of `832 × 1248` portrait scenes with stacked style LoRAs:
@@ -144,10 +147,12 @@ These two recipes are calibration, not distillation: no LoRA, no cached teacher 
 | `t_base50` | 100 | 21.56 s | 1.0× | — | 0/12 |
 | `tcfg_20` | 33 | 7.41 s | 2.91× | 0.9482 | 0/12 |
 | `ab2_cap05_24` | 24 | 5.50 s | 3.92× | 0.9011 | 0/8 (bare and retro90s OVA LoRA) |
+| `tcfg_15_reuse20` | **20** | **4.75 s** (eager) / **1.89 s** (BF16 `torch.compile`) | **4.54×** / **11.4×** | **0.8642** (`0.931` vs 24) | **0/8** (bare and retro90s OVA LoRA; 11/12 overall) |
+| `tcfg_15_reuse19` | **19** | **4.48 s** (eager) | **4.81×** | **0.8618** (`0.928` vs 24) | **0/8** (bare and retro90s OVA LoRA; 11/12 overall) |
 
-`ab2_cap05_24` is `MOSSRestartedAB2Sampler(ratio_cap 0.50)` on the pinned 15-step grid. Under an aggressive high-key gouache LoRA it twisted the prop in 1 of 4 renders; step up to `tcfg_20` when stability under strong style LoRAs matters more than the last ~1.0× speed gain. A 12-cell `1024 × 1024` close-up hand and foot audit found 24 of 24 clean five-finger hands across all four arms, and `ab2_cap05_24` cuts close-up `lap512` overshoot from `+17.55%` to `+5.75%` at `3.84×` wall speed-up (`4.32 s` against `16.61 s`).
+`ab2_cap05_24` is `MOSSRestartedAB2Sampler(ratio_cap 0.50)` on the pinned 15-step grid; `tcfg_15_reuse20` keeps full CFG on `[0, 1, 3, 5, 8]` (crucially preserving step `1` where composition locks — skipping step `1` inflated `normLap` to `+44.6%`) and reuses velocity-space guidance on `[2, 4, 6, 7]` before the 6-step unguided AB2 tail. Adding PyTorch `torch.compile(mode="default", dynamic=True)` in pure BF16 yields an additional **1.78×** per-NFE speedup (`90.3 ms/NFE`, `r = 0.984–0.990` vs eager), bringing `832 × 1248` generation down to **`2.21 s`** (24 NFE) and **`1.89 s`** (20 NFE) with zero training. Under an aggressive high-key gouache LoRA, both 24-NFE and 20-NFE show the same 1-of-4 prop twist; step up to `tcfg_20` when stability under strong style LoRAs matters more than the last ~1.5× speed gain. A 12-cell `1024 × 1024` close-up hand and foot audit found 24 of 24 clean five-finger hands across all four arms, and `ab2_cap05_24` cuts close-up `lap512` overshoot from `+17.55%` to `+5.75%` at `3.84×` wall speed-up (`4.32 s` against `16.61 s`).
 
-Against the alternatives on the same base: Apache-2.0 and zero-training, with no hidden-state cache held in VRAM (Spectrum, GPL-3.0, reaches 2–2.5× by caching them), and no mode collapse or photo-washing (SFT DMD LoRAs on Base: `r=0.515`, `normLap=-60.8%`, `r_s0_s1=0.506`). The recipes are `workflows/moss_base_tcfg20.api.json` and `workflows/moss_base_ab2_24nfe.api.json`.
+Against the alternatives on the same base: Apache-2.0 and zero-training, with no hidden-state cache held in VRAM (Spectrum, GPL-3.0, reaches 2–2.5× by caching them), and no mode collapse or photo-washing (SFT DMD LoRAs on Base: `r=0.515`, `normLap=-60.8%`, `r_s0_s1=0.506`). The recipes are `workflows/moss_base_tcfg20.api.json`, `workflows/moss_base_ab2_24nfe.api.json`, and `workflows/moss_base_ab2_20nfe.api.json`.
 
 ## Custom
 
