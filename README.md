@@ -50,7 +50,11 @@ The UI file also holds an A/B module that runs the same seeds through the plain 
 | `balanced` (default) | 0.32 | `CCF` | 16/16, 0% | 24/30, 20% | 32/40, 20% | 39/50, 22% | 47/60, 22% | 78/100, 22% |
 | `fast` | 0.36 | `CSF` | 16/16, 0% | 22/30, 27% | 29/40, 28% | 35/50, 30% | 42/60, 30% | 69/100, 31% |
 | `fast_50` | 0.24 | phased (`SSCSSF` → `SCSCSCSF` → `CNNNNF`) | — (`fast`) | — (`fast`) | — (`fast`) | — (`fast`) | 31/60, 48% | **48/100, 52%** |
+| `tcfg_20` | 0.65 | truncated CFG (`N` after 65% full warmup, ≥16 steps) | — (`fast`) | — (`fast`) | **33/40, 18%** (3.0× vs 50st) | 42/50, 16% | 50/60, 17% | 83/100, 17% |
+| `tcfg_15` | 0.60 | truncated CFG for 15-step restarted AB2 (`N` after 60% full warmup, ≥12 steps) | — (`fast`) | **24/30, 20%** (4.0× vs 50st) | 32/40, 20% | 40/50, 20% | 48/60, 20% | 80/100, 20% |
 | `refine` | 0.2 | `N` | [partial denoise only](#refine) | | | | | |
+
+For the 24-NFE (~4.0×) zero-training `MOSS-Image-Base` workflow, pair `MOSSImageAccelerate(preset="tcfg_15")` with `MOSSPinnedTCFGScheduler(steps=15, guided_steps=9, cutoff_sigma=0.701, shift=5.0)` and `MOSSRestartedAB2Sampler(cfg_cutoff_sigma=0.701, ratio_cap=0.50)` inside `SamplerCustomAdvanced`. Use `tcfg_20` (33 NFE, ~3.0×) when maximum stability is needed under strong style LoRAs.
 
 Sampling time follows the forward count closely, since a forward is almost all of a step. [Measured](#measured) has the times and the image checks.
 
@@ -119,6 +123,31 @@ Calibrated directly on 50-step **MOSS-Image-Base** (`moss_image_base_int8_convro
 
 - **Slim TE memory on 32 GB RAM Windows (`ComfyUI v0.46+`)**: Using `MOSSRowW8A16CLIPLoader` with native `aimdo` `ModelMMAP` + direct leaf assignment keeps 32-layer TE assembly at **`0.73 s`** and **`+0.13 GB`** CPU private commit (peak process commit `16.8 GB`, leaving `21.3 GB` free virtual memory on a 32 GB RAM system, vs `38.7 GB` OOM when calling `layer.load_state_dict(..., strict=False)` — [Comfy-Org/ComfyUI#18019](https://github.com/Comfy-Org/ComfyUI/issues/18019)).
 - **Style LoRA compatibility note**: When running **MOSS-Image-Base** (`50` steps, `CFG 3.0`, `SLG 22`), pair with LoRAs trained natively on `MOSS-Image-Base` (via `LoraLoaderModelOnly`, never `LoraLoaderBypassModelOnly`); LoRAs trained strictly on `MOSS-Image-SFT` can show anatomy drift on Base.
+
+### MOSS-Image-Base 3x & 4x Zero-Training Benchmarks
+
+These two recipes are calibration, not distillation: no LoRA, no cached teacher states, no new weights. `tcfg_20` runs 13 full-CFG steps and 7 unguided positive-only steps on a 20-step schedule; `tcfg_15` runs 9 full-CFG steps and 6 unguided steps on a 15-step schedule pinned at `sigma 0.701`, with `MOSSRestartedAB2Sampler` carrying the tail. Both are measured against the 50-step gold `t_base50` (100 NFE) on `MOSS-Image-Base` (`euler`, CFG 3.0, SLG 22, shift 5, BF16 H100).
+
+48 cells of `fq_anat24` at `1024 × 1024` (anime, impasto oil, gouache, 35 mm film, watercolor, hard hands and feet):
+
+| Arm | NFE | Time | Speed-up | r vs gold | normLap | sat | contrast | r_s0_s1 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `t_base50` (gold) | 100 | 15.82 s | 1.0× | — | — | — | — | 0.2192 |
+| `tcfg_20` | 33 | — | ~3.0× | 0.8836 | +4.14 % | +6.21 % | -4.96 % | 0.2459 |
+| `ab2_restart_24` | 24 | 3.98 s | ~4.0× | 0.8604 | +9.65 % | +0.92 % | +1.48 % | 0.2092 |
+| `euler_24` (same knots, no AB2) | 24 | 4.01 s | — | 0.8292 | — | — | -8.41 % | 0.2728 |
+
+12 cells of `832 × 1248` portrait scenes with stacked style LoRAs:
+
+| Arm | NFE | Time | Speed-up | r vs gold | Defects |
+|---|---:|---:|---:|---:|---|
+| `t_base50` | 100 | 21.56 s | 1.0× | — | 0/12 |
+| `tcfg_20` | 33 | 7.41 s | 2.91× | 0.9482 | 0/12 |
+| `ab2_cap05_24` | 24 | 5.50 s | 3.92× | 0.9011 | 0/8 (bare and retro90s OVA LoRA) |
+
+`ab2_cap05_24` is `MOSSRestartedAB2Sampler(ratio_cap 0.50)` on the pinned 15-step grid. Under an aggressive high-key gouache LoRA it twisted the prop in 1 of 4 renders; step up to `tcfg_20` when stability under strong style LoRAs matters more than the last ~1.0× speed gain. A 12-cell `1024 × 1024` close-up hand and foot audit found 24 of 24 clean five-finger hands across all four arms, and `ab2_cap05_24` cuts close-up `lap512` overshoot from `+17.55%` to `+5.75%` at `3.84×` wall speed-up (`4.32 s` against `16.61 s`).
+
+Against the alternatives on the same base: Apache-2.0 and zero-training, with no hidden-state cache held in VRAM (Spectrum, GPL-3.0, reaches 2–2.5× by caching them), and no mode collapse or photo-washing (SFT DMD LoRAs on Base: `r=0.515`, `normLap=-60.8%`, `r_s0_s1=0.506`). The recipes are `workflows/moss_base_tcfg20.api.json` and `workflows/moss_base_ab2_24nfe.api.json`.
 
 ## Custom
 

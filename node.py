@@ -5,7 +5,7 @@ from __future__ import annotations
 from comfy_api.latest import ComfyExtension, io
 import folder_paths
 
-from . import runtime, slim_te
+from . import ab2, runtime, slim_te
 from .plan import PRESET_NAMES, PRESETS, WARMUP_RANGE, CacheSpace, Settings, SkipMode
 
 DEFAULT_CUSTOM = PRESETS["balanced"]
@@ -30,7 +30,7 @@ class MOSSImageAccelerate(io.ComfyNode):
             inputs=[
                 io.Model.Input("model"),
                 io.Combo.Input("preset", options=list(PRESET_NAMES), default="balanced",
-                               tooltip="off: unchanged. light, balanced, fast: about 16, 22 and 30 percent fewer forwards at 25 steps. fast_50: phased 50-step Base schedule (48/100 forwards, ~2x speedup, falls back to fast below 30 steps). refine: for the second, partial-denoise pass of an upscale or hires fix only (about 33 percent fewer forwards at 9 steps, denoise 0.35); it changes the content of a full-denoise first pass, so do not use it there. custom: the four inputs below."),
+                               tooltip="off: unchanged. light, balanced, fast: about 16, 22 and 30 percent fewer forwards at 25 steps. fast_50: phased 50-step Base schedule (48/100 forwards, ~2x speedup, falls back to fast below 30 steps). tcfg_20: truncated-CFG 20-step Base schedule (13 full + 7 unguided = 33/40 forwards, 3.0x faster than 50-step Base, falls back to fast below 16 steps). tcfg_15: truncated-CFG 15-step Base schedule (9 full + 6 unguided = 24/30 forwards, ~4.0x faster when paired with MOSSRestartedAB2Sampler and MOSSPinnedTCFGScheduler, falls back to fast below 12 steps). refine: for the second, partial-denoise pass of an upscale or hires fix only (about 33 percent fewer forwards at 9 steps, denoise 0.35); it changes the content of a full-denoise first pass, so do not use it there. custom: the four inputs below."),
                 io.Float.Input("warmup", optional=True, default=DEFAULT_CUSTOM.warmup, min=WARMUP_RANGE[0], max=WARMUP_RANGE[1], step=0.01,
                                tooltip="custom only. Share of the steps, from the start, that always run full CFG."),
                 io.String.Input("pattern", optional=True, default=DEFAULT_PATTERN,
@@ -113,9 +113,68 @@ class MOSSSlimCLIPLoader(io.ComfyNode):
         return io.NodeOutput(slim_te.load_slim_clip(clip_name, drop_vision_tower=drop_vision_tower))
 
 
+class MOSSRestartedAB2Sampler(io.ComfyNode):
+    @classmethod
+    def define_schema(cls) -> io.Schema:
+        return io.Schema(
+            node_id="MOSSRestartedAB2Sampler",
+            display_name="MOSS Restarted AB2 Sampler",
+            category="sampling/custom_sampling/samplers",
+            description=(
+                "Variable-step Adams-Bashforth-2 flow sampler that resets history to Euler at the CFG truncation "
+                "cutoff so guided velocity does not leak into the unguided tail. Pair with MOSSImageAccelerate "
+                "(tcfg_15) and MOSSPinnedTCFGScheduler for 24-NFE (~4x) MOSS-Image-Base generation."
+            ),
+            inputs=[
+                io.Float.Input("cfg_cutoff_sigma", default=0.701, min=0.0, max=1.0, step=0.001,
+                               tooltip="Sigma where CFG drops to 1; resets AB2 history to Euler on the first step at or below this value."),
+                io.Float.Input("ratio_cap", default=0.50, min=0.0, max=1.0, step=0.05,
+                               tooltip="Upper bound on AB2 extrapolation ratio h_k / (2 * h_{k-1}). 0.50 balances crispness and line weight; 0.0 is Euler."),
+            ],
+            outputs=[io.Sampler.Output()],
+        )
+
+    @classmethod
+    def execute(cls, cfg_cutoff_sigma: float = 0.701, ratio_cap: float = 0.50) -> io.NodeOutput:
+        return io.NodeOutput(ab2.make_restarted_ab2_sampler(cfg_cutoff_sigma=cfg_cutoff_sigma, ratio_cap=ratio_cap))
+
+
+class MOSSPinnedTCFGScheduler(io.ComfyNode):
+    @classmethod
+    def define_schema(cls) -> io.Schema:
+        return io.Schema(
+            node_id="MOSSPinnedTCFGScheduler",
+            display_name="MOSS Pinned TCFG Scheduler",
+            category="sampling/custom_sampling/sigmas",
+            description=(
+                "Builds a shift-5 flow-matching sigma schedule pinned so sigmas[guided_steps] == cutoff_sigma "
+                "(default 15 steps: 9 guided down to 0.701 + 6 unguided tail steps = 24 NFE with tcfg_15)."
+            ),
+            inputs=[
+                io.Int.Input("steps", default=15, min=2, max=100, step=1),
+                io.Int.Input("guided_steps", default=9, min=1, max=99, step=1),
+                io.Float.Input("cutoff_sigma", default=0.701, min=0.05, max=0.99, step=0.001),
+                io.Float.Input("shift", default=5.0, min=0.5, max=20.0, step=0.1),
+            ],
+            outputs=[io.Sigmas.Output()],
+        )
+
+    @classmethod
+    def execute(cls, steps: int = 15, guided_steps: int = 9, cutoff_sigma: float = 0.701, shift: float = 5.0) -> io.NodeOutput:
+        return io.NodeOutput(
+            ab2.make_pinned_tcfg_sigmas_tensor(steps=steps, guided_steps=guided_steps, cutoff_sigma=cutoff_sigma, shift=shift)
+        )
+
+
 class MOSSImageAccelerateExtension(ComfyExtension):
     async def get_node_list(self) -> list[type[io.ComfyNode]]:
-        return [MOSSImageAccelerate, MOSSRowW8A16CLIPLoader, MOSSSlimCLIPLoader]
+        return [
+            MOSSImageAccelerate,
+            MOSSRestartedAB2Sampler,
+            MOSSPinnedTCFGScheduler,
+            MOSSRowW8A16CLIPLoader,
+            MOSSSlimCLIPLoader,
+        ]
 
 
 async def comfy_entrypoint() -> MOSSImageAccelerateExtension:

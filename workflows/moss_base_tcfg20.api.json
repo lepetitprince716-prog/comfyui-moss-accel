@@ -1,0 +1,173 @@
+{
+  "1": {
+    "inputs": {
+      "unet_name": "moss_image_base_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "MOSS-Image-Base DiT (INT8 convrot)"
+    }
+  },
+  "3": {
+    "inputs": {
+      "shift": 5.0,
+      "sampling": "flow",
+      "model": [
+        "1",
+        0
+      ]
+    },
+    "class_type": "ModelSamplingAuraFlow",
+    "_meta": {
+      "title": "Flow Shift (5.0)"
+    }
+  },
+  "4": {
+    "inputs": {
+      "double_layers": "",
+      "single_layers": "22",
+      "start_percent": 0.0,
+      "end_percent": 1.0,
+      "model": [
+        "3",
+        0
+      ]
+    },
+    "class_type": "SkipLayerGuidanceDiTSimple",
+    "_meta": {
+      "title": "SLG Block 22"
+    }
+  },
+  "5": {
+    "inputs": {
+      "clip_name": "qwen3.5_9b_row_w8a16_slim.safetensors"
+    },
+    "class_type": "MOSSRowW8A16CLIPLoader",
+    "_meta": {
+      "title": "Row-W8A16 Slim TE (7.94 GB)"
+    }
+  },
+  "6": {
+    "inputs": {
+      "vae_name": "flux2-vae_small.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Flux2 VAE (small)"
+    }
+  },
+  "7": {
+    "inputs": {
+      "text": "An adult woman dancer in her late twenties wearing an ink-black modern kimono wrap with wide flowing indigo-and-ivory silk sleeves and a woven obi sash spins dynamically across a rain-dampened stone temple courtyard beneath crisscrossing rows of paper festival lanterns. Arched in a sweeping diagonal mid-spin twist, her right hand holds the wooden wand of a long billowing crimson silk dance ribbon trailing in a bright spiral arc through the night air while her left palm rests lightly against her waist sash, her dark hair fanning outward amid swirling scarlet autumn maple leaves.\n\nSteep high-angle three-quarter action shot looking down from an upper wooden temple balcony, shadowed maple boughs framing the upper-left corner for depth; warm amber-orange light from dozens of suspended paper lanterns pools across the wet stone flagstones and illuminates her upturned face and spinning sleeves against deep midnight-indigo roof eaves.\n\nModern theatrical anime illustration with expressive kinetic ink linework, a modern anime face with an adult's proportions, large vivid eyes with gradient irises and layered highlights, a small nose and a narrow chin; glossy dark hair fanning in fine strand lines, muted wet charcoal stone and deep indigo base with warm lantern amber and a single sweeping scarlet silk-and-maple accent.",
+      "clip": [
+        "5",
+        0
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "Positive Prompt (3-paragraph prose)"
+    }
+  },
+  "8": {
+    "inputs": {
+      "text": "nsfw, worst quality, lowres, blurry, bad anatomy, watermark, text, logo, signature, artist name, jpeg artifact, photorealistic, real person, selfie, photograph, 3d render, extra fingers, fused fingers, missing fingers, backwards hand, extra hands, extra arms, malformed hands",
+      "clip": [
+        "5",
+        0
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "Negative Prompt"
+    }
+  },
+  "9": {
+    "inputs": {
+      "width": 1248,
+      "height": 832,
+      "batch_size": 1
+    },
+    "class_type": "EmptyFlux2LatentImage",
+    "_meta": {
+      "title": "Base Latent (1248 x 832)"
+    }
+  },
+  "10": {
+    "inputs": {
+      "preset": "tcfg_20",
+      "warmup": 0.65,
+      "pattern": "N",
+      "skip_mode": "hold",
+      "cache_space": "x0",
+      "model": [
+        "4",
+        0
+      ]
+    },
+    "class_type": "MOSSImageAccelerate",
+    "_meta": {
+      "title": "MOSS Accelerate (tcfg_20, 33 NFE)"
+    }
+  },
+  "11": {
+    "inputs": {
+      "seed": 2026120113,
+      "steps": 20,
+      "cfg": 3.0,
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "denoise": 1.0,
+      "model": [
+        "10",
+        0
+      ],
+      "positive": [
+        "7",
+        0
+      ],
+      "negative": [
+        "8",
+        0
+      ],
+      "latent_image": [
+        "9",
+        0
+      ]
+    },
+    "class_type": "KSampler",
+    "_meta": {
+      "title": "Sampler (20 steps, 13 full + 7 unguided, 33 forwards)"
+    }
+  },
+  "12": {
+    "inputs": {
+      "samples": [
+        "11",
+        0
+      ],
+      "vae": [
+        "6",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "Decode Base"
+    }
+  },
+  "13": {
+    "inputs": {
+      "filename_prefix": "moss_base_tcfg20",
+      "images": [
+        "12",
+        0
+      ]
+    },
+    "class_type": "SaveImage",
+    "_meta": {
+      "title": "Save Base Image"
+    }
+  }
+}

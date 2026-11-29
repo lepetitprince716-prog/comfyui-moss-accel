@@ -1,0 +1,97 @@
+"""Regime-restarted variable-step Adams-Bashforth-2 flow sampler and pinned TCFG sigma schedule."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .plan import pinned_tcfg_sigmas
+
+
+def step_restarted_ab2(
+    x: Any,
+    v_cur: Any,
+    sigma_cur: float,
+    sigma_next: float,
+    v_prev: Any | None,
+    h_prev: float | None,
+    restart: bool,
+    ratio_cap: float = 0.50,
+) -> tuple[Any, float]:
+    """One variable-step AB2 flow-velocity step, falling back to Euler on first step or regime restart."""
+    h_cur = float(sigma_next) - float(sigma_cur)
+    if v_prev is not None and not restart and ratio_cap > 0.0 and h_prev is not None and h_prev != 0.0:
+        ratio = min(h_cur / (2.0 * float(h_prev)), float(ratio_cap))
+        step_v = v_cur + ratio * (v_cur - v_prev)
+    else:
+        step_v = v_cur
+    return x + h_cur * step_v, h_cur
+
+
+def sample_restarted_ab2(
+    model,
+    x,
+    sigmas,
+    extra_args: dict | None = None,
+    callback=None,
+    disable: bool | None = None,
+    cfg_cutoff_sigma: float = 0.701,
+    ratio_cap: float = 0.50,
+):
+    """ComfyUI k_diffusion-compatible variable-step AB2 sampler that restarts to Euler at the CFG cutoff."""
+    import torch
+
+    extra_args = {} if extra_args is None else extra_args
+    s_in = x.new_ones([x.shape[0]])
+    v_prev = None
+    h_prev: float | None = None
+    prev_in_guided = False
+    cutoff_thresh = float(cfg_cutoff_sigma) + 1e-4
+
+    total = len(sigmas) - 1
+    for i in range(total):
+        sigma_cur = float(sigmas[i])
+        sigma_next = float(sigmas[i + 1])
+        denoised = model(x, sigmas[i] * s_in, **extra_args)
+        if callback is not None:
+            callback({"x": x, "i": i, "sigma": sigmas[i], "sigma_hat": sigmas[i], "denoised": denoised})
+        if sigma_cur <= 0.0:
+            x = denoised
+            break
+        v_cur = (x - denoised) / sigmas[i]
+        in_guided = sigma_cur > cutoff_thresh
+        restart = prev_in_guided and not in_guided
+        x, h_cur = step_restarted_ab2(
+            x, v_cur, sigma_cur, sigma_next, v_prev, h_prev, restart=restart, ratio_cap=ratio_cap
+        )
+        v_prev = v_cur
+        h_prev = h_cur
+        prev_in_guided = in_guided
+    return x
+
+
+def make_restarted_ab2_sampler(cfg_cutoff_sigma: float = 0.701, ratio_cap: float = 0.50):
+    import comfy.samplers
+
+    return comfy.samplers.KSAMPLER(
+        sample_restarted_ab2,
+        extra_options={"cfg_cutoff_sigma": float(cfg_cutoff_sigma), "ratio_cap": float(ratio_cap)},
+    )
+
+
+def make_pinned_tcfg_sigmas_tensor(
+    steps: int = 15,
+    guided_steps: int = 9,
+    cutoff_sigma: float = 0.701,
+    shift: float = 5.0,
+    timesteps: int = 1000,
+):
+    import torch
+
+    values = pinned_tcfg_sigmas(
+        steps=steps,
+        guided_steps=guided_steps,
+        cutoff_sigma=cutoff_sigma,
+        shift=shift,
+        timesteps=timesteps,
+    )
+    return torch.tensor(values, dtype=torch.float32)

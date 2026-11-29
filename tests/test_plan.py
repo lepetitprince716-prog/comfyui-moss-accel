@@ -433,11 +433,11 @@ class SettingsTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "may not mix S and N"):
                     plan.Settings.parse(0.32, pattern)
 
-    def test_only_refine_holds_an_n_step(self):
+    def test_only_unguided_presets_hold_an_n_step(self):
         for name, settings in plan.PRESETS.items():
             if settings is not None:
                 with self.subTest(preset=name):
-                    self.assertEqual(plan.Action.UNGUIDED in settings.pattern, name == "refine")
+                    self.assertEqual(plan.Action.UNGUIDED in settings.pattern, name in ("refine", "tcfg_20", "tcfg_15"))
 
 
 class UnguidedPlanTest(unittest.TestCase):
@@ -519,6 +519,81 @@ class Fast50PlanTest(unittest.TestCase):
                     n_idx = p.index("N")
                     self.assertNotIn("S", p[n_idx:])
                     self.assertNotIn("C", p[n_idx:])
+
+
+class Tcfg20PlanTest(unittest.TestCase):
+    """Truncated-CFG 20-step MOSS-Image-Base preset: 13 full CFG + 7 unguided N steps (33/40 forwards)."""
+
+    def test_pinned_20_step_plan(self):
+        p = plan.plan_steps(20, plan.PRESETS["tcfg_20"])
+        self.assertEqual(text(p), "FFFFFFFFFFFFFNNNNNNN")
+        self.assertEqual(plan.forward_count(p), 33)
+        self.assertAlmostEqual(plan.saved_fraction(p), 7 / 40, places=6)
+
+    def test_falls_back_to_fast_below_16_steps_or_partial_denoise(self):
+        for steps in (8, 12, 15):
+            with self.subTest(steps=steps):
+                self.assertEqual(
+                    plan.plan_steps(steps, plan.PRESETS["tcfg_20"]),
+                    plan.plan_steps(steps, plan.PRESETS["fast"]),
+                )
+        self.assertEqual(
+            plan.plan_steps(20, plan.PRESETS["tcfg_20"], 0.6),
+            plan.plan_steps(20, plan.PRESETS["fast"], 0.6),
+        )
+
+    def test_rules_hold_across_step_counts(self):
+        settings = plan.PRESETS["tcfg_20"]
+        for steps in range(1, 81):
+            with self.subTest(steps=steps):
+                p = text(plan.plan_steps(steps, settings))
+                self.assertEqual(len(p), steps)
+                if steps >= 16:
+                    head = plan.head_steps(steps, settings.warmup)
+                    self.assertEqual(p, "F" * head + "N" * (steps - head))
+
+
+class Tcfg15PlanTest(unittest.TestCase):
+    """Truncated-CFG 15-step Base preset paired with restarted AB2: 9 full CFG + 6 unguided N steps (24/30 forwards)."""
+
+    def test_pinned_15_step_plan(self):
+        p = plan.plan_steps(15, plan.PRESETS["tcfg_15"])
+        self.assertEqual(text(p), "FFFFFFFFFNNNNNN")
+        self.assertEqual(plan.forward_count(p), 24)
+        self.assertAlmostEqual(plan.saved_fraction(p), 6 / 30, places=6)
+
+    def test_falls_back_to_fast_below_12_steps_or_partial_denoise(self):
+        for steps in (8, 11):
+            with self.subTest(steps=steps):
+                self.assertEqual(
+                    plan.plan_steps(steps, plan.PRESETS["tcfg_15"]),
+                    plan.plan_steps(steps, plan.PRESETS["fast"]),
+                )
+        self.assertEqual(
+            plan.plan_steps(15, plan.PRESETS["tcfg_15"], 0.6),
+            plan.plan_steps(15, plan.PRESETS["fast"], 0.6),
+        )
+
+
+class PinnedSigmasTest(unittest.TestCase):
+    def test_default_15_step_pins_cutoff_and_strictly_descends(self):
+        s = plan.pinned_tcfg_sigmas(15, 9, 0.701, 5.0)
+        self.assertEqual(len(s), 16)
+        self.assertAlmostEqual(s[0], 1.0, places=9)
+        self.assertAlmostEqual(s[9], 0.701, places=9)
+        self.assertEqual(s[-1], 0.0)
+        for a, b in zip(s, s[1:]):
+            self.assertGreater(a, b)
+
+    def test_single_tail_step_and_validation(self):
+        s = plan.pinned_tcfg_sigmas(10, 9, 0.701, 5.0)
+        self.assertEqual(len(s), 11)
+        self.assertAlmostEqual(s[9], 0.701, places=9)
+        self.assertEqual(s[-1], 0.0)
+        with self.assertRaises(ValueError):
+            plan.pinned_tcfg_sigmas(15, 15, 0.701, 5.0)
+        with self.assertRaises(ValueError):
+            plan.pinned_tcfg_sigmas(15, 9, 1.0, 5.0)
 
 
 if __name__ == "__main__":
