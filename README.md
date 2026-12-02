@@ -1,36 +1,56 @@
 # comfyui-moss-accel
 
-**English** | **[简体中文](README.zh-CN.md)** · **[Hugging Face (workflows & figures)](https://huggingface.co/kefallrain/comfyui-moss-accel)**
+Run MOSS-Image in ComfyUI with fewer DiT forwards, without retraining.\
+Includes slim Qwen3.5-9B text encoder loaders for 7.94 GB W8A16 and 4.93 GB W4A8/FP8 checkpoints.
 
-A zero-dependency ComfyUI node, **MOSS-Image Accelerate**, that runs fewer DiT forwards per image on MOSS-Image. With CFG above 1 every sampling step normally costs two forwards, one for the positive prompt and one for the negative. After a full-CFG warmup, the node lets scheduled steps evaluate the positive prompt only (`C` reusing guidance, or `N` unguided on a partial-denoise pass), or skip the model and extrapolate linearly over sigma in denoised `x0` space (`S`).
+[简体中文](README.zh-CN.md) · [Workflows](#example-workflows) · [Benchmarks](#measured) · [Figures on Hugging Face](https://huggingface.co/kefallrain/comfyui-moss-accel) · [Apache-2.0](LICENSE)
 
-On the included two-pass MOSS-Image workflow (`1024 × 1024` 25-step base → Lanczos `1456 × 1456` 7-step refine at `denoise 0.35`, RTX 5080, 14 prompts with interleaved unaccelerated controls), `fast` + `refine` cuts median generation time from **`16.20 s` to `10.58 s` (+53.1% throughput)** at **`0.985×`** sharpness, keeping painterly and cel style LoRAs intact at 2× zoom. The image stays close to the unaccelerated run at the same seed (`RGB rel-L2 0.0645`), though it is not pixel-identical.
+**RTX 5080: 16.20 s → 10.58 s median** over 14 matched prompt/seed cases in ComfyUI v0.46.0. The two-pass `fast` + `refine` workflow (25 + 7 steps) took **34.7% less time** than the plain sampler (25 + 9 steps), equivalent to **53.1% higher throughput**. Decoded images retained **0.985×** baseline sharpness; same-seed RGB relative L2 was **0.0645**.
 
-![Benchmark and limits](https://huggingface.co/kefallrain/comfyui-moss-accel/resolve/main/assets/02-benchmark-and-limits-en.png)
+## Quickstart
 
-## Install
+Built for the ComfyUI `v0.46.0` V3 node API, with no extra `pip` packages. From the directory containing `ComfyUI/`, run:
 
-Copy or link this directory into `ComfyUI/custom_nodes/` and restart ComfyUI. It needs nothing beyond ComfyUI itself (written against v0.46.0, V3 node API).
-
-## Use
-
-Put the node on the MODEL line just before the sampler, after the model loader, LoRAs and `ModelSamplingAuraFlow`:
-
-```
-UNETLoader -> ModelSamplingAuraFlow -> MOSS-Image Accelerate -> KSampler
+```bash
+git clone https://github.com/lepetitprince716-prog/comfyui-moss-accel.git ComfyUI/custom_nodes/comfyui-moss-accel
 ```
 
-The package also includes two zero-dependency slim Qwen3.5-9B text encoder loaders (for checkpoints stripped of unused `lm_head`, `visual`, and `mtp` weights):
+Restart ComfyUI, then open the [two-pass canvas workflow](workflows/moss_accel_two_pass.json). Select your own model files in the loader nodes before running it; this repository does not ship weights.
+
+To use the node in an existing graph, place **MOSS-Image Accelerate** on the `MODEL` line just before the sampler:
+
+```text
+UNETLoader -> (LoraLoaderModelOnly) -> ModelSamplingAuraFlow -> MOSS-Image Accelerate -> KSampler
+```
+
+### Optional slim Qwen3.5-9B text encoder loaders
+
+Two built-in loaders for Qwen3.5-9B checkpoints stripped of unused `lm_head`, `visual`, and `mtp` weights:
 - **`Load MOSS Row-W8A16 Slim Text Encoder`** (`MOSSRowW8A16CLIPLoader`): loads the `7.94 GB` per-row INT8 + BF16-activation checkpoint via ComfyUI `v0.46+` file-backed `aimdo` `ModelMMAP` + `ModelPatcherDynamic` (`0.73 s` assembly, `+0.13 GB` CPU private commit; automatically falls back to buffered zero-mmap streaming on older ComfyUI). Directly assigns non-quantized leaf parameters instead of calling `layer.load_state_dict(..., strict=False)` to avoid ComfyUI `v0.46`'s ~22 GB FP32 zero-fill RAM spike ([Comfy-Org/ComfyUI#18019](https://github.com/Comfy-Org/ComfyUI/issues/18019)).
 - **`Load MOSS Slim Text Encoder (W4A8 / FP8)`** (`MOSSSlimCLIPLoader`): header-only `<1 ms` safetensors key inspection for `4.93 GB` stripped W4A8/FP8 checkpoints on 8–12 GB GPUs.
 
-Each sampling logs one line, for example
+Each sampling logs one line, for example:
 `MOSS-Image Accelerate: preset fast, 25 steps (coverage 1.00, 25.00 equivalent steps), plan FFFFFFFFFCSFCSFCSFCSFCSFF, forwards 35 of 50 (plan 35), served F15 C5 S5`.
 `coverage` is the share of the model's whole schedule the run covers; see [Partial denoise](#partial-denoise).
 
+---
+
 ## Example workflows
 
-![Two-pass workflow](https://huggingface.co/kefallrain/comfyui-moss-accel/resolve/main/assets/01-workflow-architecture-en.png)
+Use the canvas JSONs in the editor and the `.api.json` files with the prompt API. NFE counts DiT forwards, not sampler steps.
+
+| Recipe | Canvas | API | Bundled preset and steps |
+|---|---|---|---|
+| MOSS-Image two-pass | [JSON](workflows/moss_accel_two_pass.json) | [JSON](workflows/moss_accel_two_pass.api.json) | `fast` (25) → `refine` (7) |
+| Base-50 two-pass, 2 MP | [JSON](workflows/moss_base50_fast50_two_pass.json) | [JSON](workflows/moss_base50_fast50_two_pass.api.json) | `fast_50` (50) → `refine` (9) |
+| OPD poster | [JSON](workflows/moss_opd12_refine7_poster.json) | [JSON](workflows/moss_opd12_refine7_poster.api.json) | 12-step distilled pass at CFG 1 → `refine` (7) |
+| Base truncated CFG | — | [JSON](workflows/moss_base_tcfg20.api.json) | `tcfg_20`, 20 steps / 33 NFE |
+| Base restarted AB2 | — | [JSON](workflows/moss_base_ab2_24nfe.api.json) | `tcfg_15`, 15 steps / 24 NFE |
+| Base CFG reuse with restarted AB2 | — | [JSON](workflows/moss_base_ab2_20nfe.api.json) | `tcfg_15_reuse20`, 15 steps / 20 NFE |
+
+<p align="center">
+  <img src="https://huggingface.co/kefallrain/comfyui-moss-accel/resolve/main/assets/01-workflow-architecture-en.png" alt="Two-pass workflow" width="880">
+</p>
 
 `workflows/moss_accel_two_pass.json` (ComfyUI UI format) and `workflows/moss_accel_two_pass.api.json` (API format) are the same graph: a two-pass MOSS-Image run, a `1024 × 1024` base image at 25 steps followed by a lanczos upscale to `1456 × 1456` and a 7-step pass at `denoise 0.35`. It carries two acceleration nodes: the base sampler runs behind one set to `fast`, the upscale sampler behind a second one set to `refine`, the preset made for a partial-denoise pass. Each pass ends in a preview or save, so the base image can be judged before the upscale spends its steps. Change `preset` on either node to try the others; set a node to `off` to get the plain sampler for that pass.
 
@@ -56,7 +76,9 @@ The UI file also holds an A/B module that runs the same seeds through the plain 
 | `tcfg_15_reuse19` | 0.13 | aggressive front-anchored v-space reuse (`FFCFCCFCCNNNNNN`, ≥15 steps) | — (`tcfg_15`) | **19/30, 37%** (5.3× vs 50st) | — | — | — | — |
 | `refine` | 0.2 | `N` | [partial denoise only](#refine) | | | | | |
 
-For the 20-NFE (~5.0× eager, **1.89 s / 11.4×** with BF16 `torch.compile`) or 24-NFE (~4.0×) zero-training `MOSS-Image-Base` workflow, pair `MOSSImageAccelerate(preset="tcfg_15_reuse20"` or `"tcfg_15")` with `MOSSPinnedTCFGScheduler(steps=15, guided_steps=9, cutoff_sigma=0.701, shift=5.0)` and `MOSSRestartedAB2Sampler(cfg_cutoff_sigma=0.701, ratio_cap=0.50)` inside `SamplerCustomAdvanced`. Use `tcfg_20` (33 NFE, ~3.0×) when maximum stability is needed under strong style LoRAs.
+The table shows each preset's built-in warmup. The `warmup` widget is for `custom` only and accepts 0.2–0.9; leave it unset in API workflows using a built-in preset.
+
+The 20- and 24-NFE Base workflows use `tcfg_15_reuse20` and `tcfg_15`, respectively, with `MOSSPinnedTCFGScheduler(steps=15, guided_steps=9, cutoff_sigma=0.701, shift=5.0)` and `MOSSRestartedAB2Sampler(cfg_cutoff_sigma=0.701, ratio_cap=0.50)` in `SamplerCustomAdvanced`. Use `tcfg_20` (33 NFE) if the AB2 presets drift under a strong style LoRA. See the [Base benchmarks](#moss-image-base-3x--4x-zero-training-benchmarks) for measured times.
 
 Sampling time follows the forward count closely, since a forward is almost all of a step. [Measured](#measured) has the times and the image checks.
 
@@ -207,4 +229,4 @@ Set `preset` to `off`, or bypass the node. Nothing is stored outside the samplin
 COMFYUI_PATH=/path/to/ComfyUI MOSS_ACCEL_PYTHON=/path/to/comfy/venv/bin/python ./check
 ```
 
-The plan tests need only Python. The ComfyUI tests build a small MOSS-Image model with random weights on the CPU and sample with the real ComfyUI samplers; without `COMFYUI_PATH` they are skipped and say why.
+The plan and MOSS workflow widget tests need only Python. With `COMFYUI_PATH` set, the suite also checks bundled widget values against ComfyUI's registered input schemas and samples a small randomly initialized MOSS-Image model on the CPU. No model downloads are needed for the tests.

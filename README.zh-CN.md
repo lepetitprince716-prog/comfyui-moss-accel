@@ -1,36 +1,95 @@
-# comfyui-moss-accel
+<div align="center">
 
-**[English](README.md)** | **简体中文** · **[Hugging Face（工作流与对比图）](https://huggingface.co/kefallrain/comfyui-moss-accel)**
+# `comfyui-moss-accel`
 
-面向 MOSS-Image 的零依赖 ComfyUI 节点（**MOSS-Image Accelerate**），通过减少每张图的 DiT 前向次数提速。当 `CFG > 1` 时，常规采样每步需要正、负向两次前向；本节点在完成前段全量 CFG 热身后，让后续排程步只算正向（`C` 步复用引导差，局部重绘 `N` 步省略引导），或在去噪 `x0` 空间按 `sigma` 线性外推整步跳过（`S` 步）。
+**面向 MOSS-Image 的零训练 DiT 跳步加速节点 & 精简 Qwen3.5-9B 文本编码器加载器。**
 
-在随附的 MOSS-Image 双段工作流（`1024 × 1024` 25 步底图 → Lanczos 放大至 `1456 × 1456`、去噪 `0.35` 跑 7 步放大段，RTX 5080，14 格前后不加速夹测）中，`fast` + `refine` 将单张中位耗时从 **`16.20 s` 压到 `10.58 s`（吞吐提速 +53.1%）**，亮度拉普拉斯锐度比 **`0.985×`**，2× 放大下水粉厚涂与 90s 赛璐璐风格 LoRA 笔触无冲淡。同种子成图与不加速结果接近（`RGB rel-L2 0.0645`），但并非逐像素一致。
+[English](README.md) · **简体中文** · [Hugging Face（工作流与对比图）](https://huggingface.co/kefallrain/comfyui-moss-accel)
 
-![双段实测与边界](https://huggingface.co/kefallrain/comfyui-moss-accel/resolve/main/assets/02-benchmark-and-limits-zh.png)
+<a href="#快速上手">快速上手</a> · <a href="#示例工作流">示例工作流</a> · <a href="#预设档位">预设档位</a> · <a href="#实测数据">实测数据</a> · <a href="#局限与边界">局限与边界</a> · <a href="#测试">测试</a>
 
-## 安装
+<br>
 
-将本目录复制或软链接到 `ComfyUI/custom_nodes/` 后重启 ComfyUI。除 ComfyUI 本体外无额外依赖（基于 v0.46.0 V3 节点接口编写）。
+<a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-1f2328?style=flat-square"></a>
+<img alt="ComfyUI v0.46+ V3 API" src="https://img.shields.io/badge/ComfyUI-v0.46%2B%20V3%20API-e8590c?style=flat-square">
+<img alt="无需额外 pip 依赖" src="https://img.shields.io/badge/deps-%E6%97%A0%E9%A2%9D%E5%A4%96%20pip-0f766e?style=flat-square">
+<a href="README.md"><img alt="双语文档" src="https://img.shields.io/badge/docs-EN%20%7C%20%E4%B8%AD%E6%96%87-1f2328?style=flat-square"></a>
 
-## 用法
+</div>
 
-接在采样器前的 `MODEL` 连线上，位于模型加载器、LoRA 和 `ModelSamplingAuraFlow` 之后：
+<br>
 
+<table>
+  <tr>
+    <td width="25%" valign="top">
+      <b><code>+53.1%</code> 吞吐</b><br>
+      <sub><b>耗时 <code>-34.7%</code></b> · RTX 5080</sub><br><br>
+      双段 <code>1024 → 1456</code>：原版 <code>25+9</code> <code>16.20 s</code> 压到 <code>fast+refine 25+7</code> <code>10.58 s</code>，锐度比 <code>0.985×</code>。
+    </td>
+    <td width="25%" valign="top">
+      <b><code>约 4.7×</code> 零训练</b><br>
+      <sub><b>20 NFE</b> 对照 50 步 Base</sub><br><br>
+      <code>tcfg_15_reuse20</code> + 重启 AB2（<code>3.36 s</code> 常规 / 叠加 BF16 <code>torch.compile</code> 达 <code>1.89 s</code>）。
+    </td>
+    <td width="25%" valign="top">
+      <b><code>36.3 s</code> 出 2 MP</b><br>
+      <sub><b>RTX 4060 Ti 16 GB</b> · 32 GB 内存</sub><br><br>
+      两遍 <code>fast_50</code> + <code>refine</code>（<code>1728×1152</code>）比单跑不加速 1 MP（<code>45.5 s</code>）<b>反快 20.3%</b>。
+    </td>
+    <td width="25%" valign="top">
+      <b><code>4.93–7.94 GB</code> 编码器</b><br>
+      <sub><b>瘦身 Qwen3.5-9B</b> 加载节点</sub><br><br>
+      <code>aimdo</code> MMAP W8A16（<code>0.73 s</code> 组装、<code>+0.13 GB</code> 内存增量，绕开 <a href="https://github.com/Comfy-Org/ComfyUI/issues/18019">#18019</a>）及 <code>4.93 GB</code> W4A8/FP8。
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="https://huggingface.co/kefallrain/comfyui-moss-accel/resolve/main/assets/02-benchmark-and-limits-zh.png" alt="双段实测与边界" width="880">
+</p>
+
+**原理简述**：当 `CFG > 1` 时，常规采样每步需要正、负向两次 DiT 前向；**MOSS-Image Accelerate** 在前段完整 CFG 热身后，让后续排程步只算正向（`C` 步复用引导差，局部重绘 `N` 步省略引导），或在去噪 `x0` 空间按 `sigma` 线性外推整步跳过（`S` 步）。2× 放大下水粉厚涂与 90s 赛璐璐风格 LoRA 笔触保留完整（同种子 `RGB rel-L2 0.0645`，并非逐像素一致）。
+
+---
+
+## 快速上手
+
+除 ComfyUI 本体外**无需安装任何额外 `pip` 包**（基于 ComfyUI `v0.46.0` V3 节点接口编写）。
+
+### 1. 克隆到 `ComfyUI/custom_nodes/` 并重启
+
+```bash
+git clone https://github.com/lepetitprince716-prog/comfyui-moss-accel.git ComfyUI/custom_nodes/comfyui-moss-accel
 ```
-UNETLoader -> ModelSamplingAuraFlow -> MOSS-Image Accelerate -> KSampler
+
+重启 ComfyUI 完成节点注册。
+
+### 2. 接在采样器前的 `MODEL` 连线上（或直接拖入示例工作流）
+
+```text
+UNETLoader -> (LoraLoaderModelOnly) -> ModelSamplingAuraFlow -> MOSS-Image Accelerate -> KSampler
 ```
 
-本插件同时附带两个零依赖的 Qwen3.5-9B 瘦身文本编码器加载节点（剔除 T2I 阶段无用的 `lm_head` / `visual` / `mtp` 死权重）：
+> [!TIP]
+> [`workflows/`](workflows/) 中的示例工作流文件名均为占位符（`moss_image.safetensors`、`qwen3.5_9b.safetensors`、`flux2_vae.safetensors`、`style_lora.safetensors`），拖入画布后请在加载器节点里选择本机实际模型文件。
+
+### 3. 附带瘦身 Qwen3.5-9B 文本编码器加载节点
+
+针对已剔除 T2I 无用 `lm_head` / `visual` / `mtp` 权重的瘦身版 Qwen3.5-9B：
 - **`Load MOSS Row-W8A16 Slim Text Encoder`**（`MOSSRowW8A16CLIPLoader`）：加载 `7.94 GB` 每行 INT8 权重 + BF16 激活版本；在 ComfyUI `v0.46+` 下原生接入 `aimdo` `ModelMMAP` 与 `ModelPatcherDynamic`（冷组装仅 `0.73 s`、CPU 私有内存增量 `+0.13 GB`，老版本自动回退流式零 `mmap` 读取），并绕开 `layer.load_state_dict(..., strict=False)` 在 `v0.46` 下触发的 22 GB FP32 补零内存泄漏（见 [Comfy-Org/ComfyUI#18019](https://github.com/Comfy-Org/ComfyUI/issues/18019)）。
 - **`Load MOSS Slim Text Encoder (W4A8 / FP8)`**（`MOSSSlimCLIPLoader`）：`<1 ms` 仅读文件头识别键位，直接加载 `4.93 GB` 瘦身 W4A8/FP8 版本（适合 8–12 GB 显卡）。
 
 每次采样输出一行日志，例如：
 `MOSS-Image Accelerate: preset fast, 25 steps (coverage 1.00, 25.00 equivalent steps), plan FFFFFFFFFCSFCSFCSFCSFCSFF, forwards 35 of 50 (plan 35), served F15 C5 S5`。
-其中 `coverage` 表示本次采样覆盖完整噪声曲线的比例，见下文「局部去噪」。
+其中 `coverage` 表示本次采样覆盖完整噪声曲线的比例，见下文「局部去噪与等效步数密度」。
+
+---
 
 ## 示例工作流
 
-![双段工作流](https://huggingface.co/kefallrain/comfyui-moss-accel/resolve/main/assets/01-workflow-architecture-zh.png)
+<p align="center">
+  <img src="https://huggingface.co/kefallrain/comfyui-moss-accel/resolve/main/assets/01-workflow-architecture-zh.png" alt="双段工作流" width="880">
+</p>
 
 `workflows/moss_accel_two_pass.json`（UI 格式）与 `workflows/moss_accel_two_pass.api.json`（API 格式）对应同一张图：`1024 × 1024` 25 步底图后经 Lanczos 放大到 `1456 × 1456`，在 `denoise 0.35` 下跑 7 步放大段。底图采样器前接 `fast`，放大采样器前接专为局部去噪设计的 `refine`。两段末尾均带预览或保存；设为 `off` 即恢复该段原生采样。
 

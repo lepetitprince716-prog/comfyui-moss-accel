@@ -57,6 +57,29 @@ class ComfyRunsInCI(unittest.TestCase):
         self.assertIsNone(SKIP, f"CI must run the ComfyUI tests, but they were skipped: {SKIP}")
 
 
+@unittest.skipIf(SKIP, SKIP or "")
+class WorkflowSchemaInComfyTest(unittest.TestCase):
+    def test_every_workflow_uses_valid_comfyui_widget_values(self):
+        from comfy_extras.nodes_custom_sampler import CFGGuider, RandomNoise, SamplerCustomAdvanced
+        from comfy_extras.nodes_flux import EmptyFlux2LatentImage
+        from comfy_extras.nodes_image_compare import ImageCompare
+        from comfy_extras.nodes_model_advanced import ModelSamplingAuraFlow
+        from comfy_extras.nodes_slg import SkipLayerGuidanceDiTSimple
+
+        from test_workflows import check_workflow_widgets
+
+        # Load only the stock extras that appear in the shipped examples.
+        extras = (CFGGuider, RandomNoise, SamplerCustomAdvanced, EmptyFlux2LatentImage,
+                  ImageCompare, ModelSamplingAuraFlow, SkipLayerGuidanceDiTSimple)
+        node_classes = nodes.NODE_CLASS_MAPPINGS | {cls.__name__: cls for cls in extras}
+
+        def visible_inputs(class_type):
+            schema = node_classes[class_type].INPUT_TYPES()
+            return schema.get("required", {}) | schema.get("optional", {})
+
+        check_workflow_widgets(self, visible_inputs)
+
+
 def make_model():
     config = comfy.supported_models.MOSSImage({"image_model": "moss_image", "dim": 64, "ffn_dim": 128, "num_heads": 4,
                                                "num_layers": 2, "text_dim": 32, "latent_channels": 128})
