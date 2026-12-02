@@ -97,7 +97,6 @@
   "10": {
     "inputs": {
       "preset": "tcfg_15_reuse20",
-      "warmup": 0.13,
       "pattern": "CF",
       "skip_mode": "hold",
       "cache_space": "v",

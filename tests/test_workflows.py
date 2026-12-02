@@ -1,17 +1,17 @@
-"""The example workflows in workflows/: they parse, carry no local or private value, and name only known nodes.
+"""Check bundled workflows, including MOSS widget schemas, without ComfyUI or model weights."""
 
-Runs on the standard library alone. The ComfyUI schema is not available here, so a node's outputs are not
-checked against a live ComfyUI checkout (tests/test_comfy.py does that when COMFYUI_PATH is set); what is
-checked is everything a reader of the published file can be promised without it.
-"""
-
+import asyncio
+from enum import Enum
+from functools import partial
 import importlib.util
 import json
+import math
 import pathlib
 import re
 import sys
 import types
 import unittest
+from unittest.mock import patch
 
 _ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORKFLOW_DIR = _ROOT / "workflows"
@@ -126,6 +126,133 @@ def source_of(workflow, class_type, input_name, where=""):
     if not is_link(link):
         raise AssertionError(f"{where}: {class_type}.{input_name} is not a link, got {link!r}")
     return workflow[link[0]]["class_type"]
+
+
+def _record_schema_input(kind, name, **options):
+    return name, (kind, options)
+
+
+def _moss_input_types():
+    """Run node.py's schema declarations with just the constructors needed to record their inputs."""
+    io = types.SimpleNamespace(ComfyNode=object, Schema=types.SimpleNamespace)
+    for kind in ("Model", "Clip", "Sampler", "Sigmas", "Combo", "Int", "Float", "String", "Boolean"):
+        setattr(io, kind, types.SimpleNamespace(
+            Input=partial(_record_schema_input, kind.upper()), Output=lambda: None,
+        ))
+    package = plan.__package__
+    with patch.dict(sys.modules, {
+        "comfy_api.latest": types.SimpleNamespace(io=io, ComfyExtension=object),
+        "folder_paths": types.SimpleNamespace(get_filename_list=lambda kind: []),
+        f"{package}.runtime": types.ModuleType(f"{package}.runtime"),
+        f"{package}.slim_te": types.ModuleType(f"{package}.slim_te"),
+    }):
+        node = importlib.import_module(f"{package}.node")
+        classes = asyncio.run(node.MOSSImageAccelerateExtension().get_node_list())
+        schemas = [cls.define_schema() for cls in classes]
+        return {schema.node_id: dict(schema.inputs) for schema in schemas}
+
+
+def _canvas_widgets(test, node, schema, where):
+    """Pair the saved values with socket names, accounting for ComfyUI's extra seed control."""
+    values = node.get("widgets_values", [])
+    test.assertIsInstance(values, list, where)
+    values_by_name = {}
+    index = 0
+    for slot in node.get("inputs", []):
+        if "widget" not in slot:
+            continue
+        name = slot["widget"]["name"]
+        label = f"{where}.{name}"
+        test.assertEqual(name, slot["name"], label)
+        test.assertIn(name, schema, label)
+        kind, *options = schema[name]
+        if kind == "IMAGECOMPARE":
+            # The compare view displays sampler output and has no saved value.
+            continue
+        test.assertLess(index, len(values), f"{label} has no saved value")
+        values_by_name[name] = values[index]
+        yield name, values[index]
+        index += 1
+        if options and options[0].get("control_after_generate"):
+            test.assertLess(index, len(values), f"{label} has no seed control")
+            test.assertIn(values[index], ("fixed", "increment", "decrement", "randomize"), label)
+            values_by_name["control_after_generate"] = values[index]
+            index += 1
+    test.assertEqual(index, len(values), f"{where}: unexpected unmapped widget values")
+    if "widgets_values_named" in node:
+        named = node["widgets_values_named"]
+        test.assertDictEqual(named, values_by_name, f"{where}: named and positional widget values differ")
+        for name, value in values_by_name.items():
+            test.assertIs(type(named[name]), type(value), f"{where}.{name}: widget value types differ")
+
+
+def _check_widget_value(test, name, value, spec, where):
+    kind = spec[0]
+    options = spec[1] if len(spec) > 1 else {}
+    if kind in ("INT", "FLOAT"):
+        test.assertTrue(type(value) is int or (kind == "FLOAT" and type(value) is float and math.isfinite(value)),
+                        f"{where}: expected a finite {kind}, got {value!r}")
+        if "min" in options:
+            test.assertGreaterEqual(value, options["min"], f"{where}: {value} < min {options['min']}")
+        if "max" in options:
+            test.assertLessEqual(value, options["max"], f"{where}: {value} > max {options['max']}")
+    elif kind == "STRING":
+        test.assertIsInstance(value, str, where)
+    elif kind == "BOOLEAN":
+        test.assertIsInstance(value, bool, where)
+    elif kind == "COMBO" or isinstance(kind, (list, tuple)):
+        choices = options["options"] if kind == "COMBO" else kind
+        if name in FILENAME_INPUTS:
+            # These dropdowns are populated from the user's model folders. Only check the portable filename.
+            test.assertIsInstance(value, str, where)
+            test.assertTrue(value and value == value.strip() and "/" not in value and "\\" not in value, where)
+        else:
+            if isinstance(choices, type) and issubclass(choices, Enum):
+                choices = [choice.value for choice in choices]
+            test.assertIn(value, choices, where)
+    else:
+        test.fail(f"{where}: {kind} is not a supported literal widget type")
+
+
+def check_workflow_widgets(test, input_types, *, moss_only=False):
+    paths = sorted(WORKFLOW_DIR.rglob("*.json"))
+    test.assertTrue(paths, f"no workflow JSON under {WORKFLOW_DIR}")
+    schemas = {}
+    for path in paths:
+        workflow = load_workflow(path)
+        is_api = path.name.endswith(".api.json")
+        nodes = workflow.items() if is_api else ((node["id"], node) for node in workflow["nodes"])
+        for node_id, node in nodes:
+            class_type = node["class_type" if is_api else "type"]
+            if moss_only and not class_type.startswith("MOSS"):
+                continue
+            where = f"{path.name}: {class_type}({node_id})"
+            with test.subTest(workflow=path.name, node=node_id, class_type=class_type):
+                if not is_api and class_type == "MarkdownNote":
+                    # Canvas-only text, without a backend schema.
+                    values = node["widgets_values"]
+                    test.assertEqual(len(values), 1, where)
+                    test.assertIsInstance(values[0], str, where)
+                    if "widgets_values_named" in node:
+                        test.assertDictEqual(node["widgets_values_named"], {"text": values[0]}, where)
+                    continue
+                if class_type not in schemas:
+                    schemas[class_type] = input_types(class_type)
+                schema = schemas[class_type]
+                if is_api:
+                    widgets = ((name, value) for name, value in node["inputs"].items() if not is_link(value))
+                else:
+                    widgets = _canvas_widgets(test, node, schema, where)
+                for name, value in widgets:
+                    label = f"{where}.{name}"
+                    test.assertIn(name, schema, label)
+                    _check_widget_value(test, name, value, schema[name], label)
+
+
+class WorkflowSchemaTest(unittest.TestCase):
+    def test_every_workflow_uses_valid_moss_widget_values(self):
+        schemas = _moss_input_types()
+        check_workflow_widgets(self, schemas.__getitem__, moss_only=True)
 
 
 class ApiWorkflowFilesTest(unittest.TestCase):
@@ -468,6 +595,19 @@ class Ab220NfeWorkflowTest(unittest.TestCase):
         self.assertEqual(source_of(self.workflow, "CFGGuider", "model", self.name), "MOSSImageAccelerate")
         _, accelerate = single_node(self.workflow, "MOSSImageAccelerate", self.name)
         self.assertEqual(accelerate["inputs"]["preset"], "tcfg_15_reuse20")
+        self.assertNotIn("warmup", accelerate["inputs"])
+
+    def test_explicit_warmup_inputs_respect_schema_range_and_custom_013_rejected(self):
+        lo, hi = plan.WARMUP_RANGE
+        for wf_path in sorted(WORKFLOW_DIR.glob("*.api.json")):
+            wf = json.loads(wf_path.read_text(encoding="utf-8"))
+            for node in wf.values():
+                if node.get("class_type") == "MOSSImageAccelerate" and "warmup" in node.get("inputs", {}):
+                    w = node["inputs"]["warmup"]
+                    self.assertGreaterEqual(w, lo, f"{wf_path.name} warmup {w} < {lo}")
+                    self.assertLessEqual(w, hi, f"{wf_path.name} warmup {w} > {hi}")
+        with self.assertRaises(ValueError):
+            plan.Settings.parse(0.13, "CF", "hold", "v")
 
     def test_tcfg_15_reuse20_plans_exact_20_forwards(self):
         settings = plan.PRESETS["tcfg_15_reuse20"]
