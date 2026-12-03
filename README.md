@@ -33,6 +33,12 @@ Each sampling logs one line, for example:
 `MOSS-Image Accelerate: preset fast, 25 steps (coverage 1.00, 25.00 equivalent steps), plan FFFFFFFFFCSFCSFCSFCSFCSFF, forwards 35 of 50 (plan 35), served F15 C5 S5`.
 `coverage` is the share of the model's whole schedule the run covers; see [Partial denoise](#partial-denoise).
 
+### Optional quantized LoRA delivery
+
+Use **MOSS Quant LoRA Delivery** (`MOSSQuantLoRADelivery`) on the `MODEL` line in place of merging those same LoRAs with `LoraLoaderModelOnly`. The `style`, `speed`, and `character` slots take `.safetensors` files from ComfyUI's `loras` folder, each with its own signed strength. `(none)` and strength `0` skip the slot entirely. The node applies only linear diffusion LoRAs; it ignores text-encoder tensors and reports unsupported or unmapped diffusion tensors as errors.
+
+The node adds the LoRA output in parallel without changing the base weights, including INT8 ConvRot weights. `reference_fp32` (default) computes residuals in FP32 and casts the sum back to the model output dtype once. `packed_bf16` packs ranks for fewer BF16 matmul calls at some cost to precision. Hooked fused projections use the normal module forward so the LoRA runs. Adapter buffers stay on the execution device while injected and are released when ComfyUI ejects the model; they are not included in DynamicVRAM's weight budget.
+
 ---
 
 ## Example workflows
@@ -43,10 +49,20 @@ Use the canvas JSONs in the editor and the `.api.json` files with the prompt API
 |---|---|---|---|
 | MOSS-Image two-pass | [JSON](workflows/moss_accel_two_pass.json) | [JSON](workflows/moss_accel_two_pass.api.json) | `fast` (25) → `refine` (7) |
 | Base-50 two-pass, 2 MP | [JSON](workflows/moss_base50_fast50_two_pass.json) | [JSON](workflows/moss_base50_fast50_two_pass.api.json) | `fast_50` (50) → `refine` (9) |
-| OPD poster | [JSON](workflows/moss_opd12_refine7_poster.json) | [JSON](workflows/moss_opd12_refine7_poster.api.json) | 12-step distilled pass at CFG 1 → `refine` (7) |
-| Base truncated CFG | — | [JSON](workflows/moss_base_tcfg20.api.json) | `tcfg_20`, 20 steps / 33 NFE |
-| Base restarted AB2 | — | [JSON](workflows/moss_base_ab2_24nfe.api.json) | `tcfg_15`, 15 steps / 24 NFE |
-| Base CFG reuse with restarted AB2 | — | [JSON](workflows/moss_base_ab2_20nfe.api.json) | `tcfg_15_reuse20`, 15 steps / 20 NFE |
+| OPD poster (SFT-only legacy) | [JSON](workflows/moss_opd12_refine7_poster.json) | [JSON](workflows/moss_opd12_refine7_poster.api.json) | 12-step distilled pass at CFG 1 → `refine` (7) |
+| Base truncated CFG (safest LoRA / merge margin) | [JSON](workflows/moss_base_tcfg20.json) | [JSON](workflows/moss_base_tcfg20.api.json) | `tcfg_20`, 20 steps / 33 NFE (~3.0×) |
+| Base restarted AB2 (4× sweet spot) | [JSON](workflows/moss_base_ab2_24nfe.json) | [JSON](workflows/moss_base_ab2_24nfe.api.json) | `tcfg_15`, 15 steps / 24 NFE (~4.0×) |
+| Base CFG reuse with restarted AB2 (5× eager) | [JSON](workflows/moss_base_ab2_20nfe.json) | [JSON](workflows/moss_base_ab2_20nfe.api.json) | `tcfg_15_reuse20`, 15 steps / 20 NFE (~5.0×) |
+| All-in-one Quant LoRA + restarted AB2 | [JSON](workflows/moss_base_quant_lora_ab2_24nfe.json) | — | `MOSSRowW8A16CLIPLoader` + `MOSSQuantLoRADelivery` + `tcfg_15` (24 NFE) |
+
+> **Stacking with [`comfyui-blackwell-accel`](https://github.com/lepetitprince716-prog/comfyui-blackwell-accel) (RTX 50-series bit-exact `1.75×–2.31×`):**
+> On Blackwell GPUs (RTX 5070 / 5080 / 5090), these zero-training forward-count presets stack directly with `comfyui-blackwell-accel`'s Triton fused kernels (`BlackwellPhaseOne`).
+> Drop `BlackwellPhaseOne` onto the `MODEL` wire after `MOSSQuantLoRADelivery` (or `UNETLoader`) and before `ModelSamplingAuraFlow` / `MOSSImageAccelerate` for multiplicative speedup with bit-exact kernel fidelity.
+> See the optional drop-in note inside `workflows/moss_base_quant_lora_ab2_24nfe.json`.
+
+> **Upgrading from OPD v1 (`#3063613`) / Community Merges (`reahoshi`, `kromoss`) / `896×1600`:**
+> OPD v1 (`moss_opd_fast12_v1.safetensors`) is calibrated strictly for `MOSS-Image-SFT` at `CFG 1.0` and can collapse on `MOSS-Image-Base`, community merges (`reahoshi`, `kromoss`), or tall aspect ratios such as `896×1600`.
+> Use the zero-training Base workflows above instead — start with `moss_base_tcfg20.json` (3.0×, safest under strong style LoRAs and merges) or `moss_base_ab2_24nfe.json` / `moss_base_quant_lora_ab2_24nfe.json` (4.0×), which require no distillation LoRA and hold across Base checkpoints and tall aspect ratios.
 
 <p align="center">
   <img src="https://huggingface.co/kefallrain/comfyui-moss-accel/resolve/main/assets/01-workflow-architecture-en.png" alt="Two-pass workflow" width="880">
@@ -146,7 +162,7 @@ Calibrated directly on 50-step **MOSS-Image-Base** (`moss_image_base_int8_convro
 | Two-pass `fast_50` + `refine` + Base-native Style LoRA (`LoraLoaderModelOnly`) | `1728 × 1152` / `1152 × 1728` (2.0 MP) | 48 + 12 | **37.2–39.0 s** | **14–18% faster at 2× pixels** |
 
 - **Slim TE memory on 32 GB RAM Windows (`ComfyUI v0.46+`)**: Using `MOSSRowW8A16CLIPLoader` with native `aimdo` `ModelMMAP` + direct leaf assignment keeps 32-layer TE assembly at **`0.73 s`** and **`+0.13 GB`** CPU private commit (peak process commit `16.8 GB`, leaving `21.3 GB` free virtual memory on a 32 GB RAM system, vs `38.7 GB` OOM when calling `layer.load_state_dict(..., strict=False)` — [Comfy-Org/ComfyUI#18019](https://github.com/Comfy-Org/ComfyUI/issues/18019)).
-- **Style LoRA compatibility note**: When running **MOSS-Image-Base** (`50` steps, `CFG 3.0`, `SLG 22`), pair with LoRAs trained natively on `MOSS-Image-Base` (via `LoraLoaderModelOnly`, never `LoraLoaderBypassModelOnly`); LoRAs trained strictly on `MOSS-Image-SFT` can show anatomy drift on Base.
+- **Style LoRA compatibility note**: When running **MOSS-Image-Base** (`50` steps, `CFG 3.0`, `SLG 22`), pair with LoRAs trained natively on `MOSS-Image-Base`; LoRAs trained strictly on `MOSS-Image-SFT` can show anatomy drift on Base. Use `LoraLoaderModelOnly`, not the stock `LoraLoaderBypassModelOnly`, to reproduce this benchmark. The optional quantized delivery node was not used here.
 
 ### MOSS-Image-Base 3x & 4x Zero-Training Benchmarks
 

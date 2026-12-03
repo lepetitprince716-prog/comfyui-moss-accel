@@ -27,6 +27,7 @@ MOSS_NODE_IDS = frozenset(
         "MOSSPinnedTCFGScheduler",
         "MOSSRowW8A16CLIPLoader",
         "MOSSSlimCLIPLoader",
+        "MOSSQuantLoRADelivery",
     }
 )
 
@@ -620,6 +621,93 @@ class Ab220NfeWorkflowTest(unittest.TestCase):
         scheduled = plan.plan_steps(steps, settings)
         self.assertEqual("".join(a.value for a in scheduled), "FFCFCFCCFNNNNNN")
         self.assertEqual(plan.forward_count(scheduled), 20)
+
+
+class CanvasWorkflowFilesTest(unittest.TestCase):
+    """Verify all bundled ComfyUI Canvas UI (*.json, excluding *.api.json) workflows."""
+
+    NEW_CANVAS_FILES = (
+        "moss_base_tcfg20.json",
+        "moss_base_ab2_24nfe.json",
+        "moss_base_ab2_20nfe.json",
+        "moss_base_quant_lora_ab2_24nfe.json",
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        cls.files = sorted(p for p in WORKFLOW_DIR.glob("*.json") if not p.name.endswith(".api.json"))
+        cls.workflows = {p.name: load_workflow(p) for p in cls.files}
+
+    def test_all_four_v2_canvas_workflows_ship(self):
+        for name in self.NEW_CANVAS_FILES:
+            self.assertIn(name, self.workflows, f"missing canvas workflow {name}")
+
+    def test_canvas_graph_links_and_privacy_are_clean(self):
+        for name, wf in self.workflows.items():
+            self.assertIsInstance(wf.get("nodes"), list, name)
+            self.assertIsInstance(wf.get("links"), list, name)
+            by_id = {n["id"]: n for n in wf["nodes"]}
+            self.assertEqual(len(by_id), len(wf["nodes"]), f"{name}: duplicate node ids")
+            for node in wf["nodes"]:
+                ntype = node["type"]
+                if ntype.startswith("MOSS"):
+                    self.assertIn(ntype, MOSS_NODE_IDS, f"{name}: unknown MOSS node {ntype!r}")
+                named = node.get("widgets_values_named", {})
+                for field in FILENAME_INPUTS:
+                    if field in named:
+                        val = named[field]
+                        self.assertEqual(pathlib.PurePath(val).name, val, f"{name}: {field}={val!r}")
+            for link in wf["links"]:
+                lid, src_id, src_slot, dst_id, dst_slot, _ = link
+                self.assertIn(src_id, by_id, f"{name}: link {lid} missing src {src_id}")
+                self.assertIn(dst_id, by_id, f"{name}: link {lid} missing dst {dst_id}")
+                self.assertIn(lid, by_id[src_id]["outputs"][src_slot]["links"], f"{name}: link {lid} not on src")
+                self.assertEqual(by_id[dst_id]["inputs"][dst_slot]["link"], lid, f"{name}: link {lid} not on dst")
+            for where, text in strings_of(wf):
+                for pattern, label in ABSOLUTE_PATHS + PRIVATE_MARKERS:
+                    self.assertIsNone(pattern.search(text), f"{name}: {label} at {where}: {text!r}")
+
+    def test_v2_canvas_presets_and_nodes_match_spec(self):
+        expected = {
+            "moss_base_tcfg20.json": ("tcfg_20", {"MOSSRowW8A16CLIPLoader", "MOSSImageAccelerate", "KSampler"}),
+            "moss_base_ab2_24nfe.json": (
+                "tcfg_15",
+                {"MOSSRowW8A16CLIPLoader", "MOSSImageAccelerate", "MOSSPinnedTCFGScheduler", "MOSSRestartedAB2Sampler", "SamplerCustomAdvanced"},
+            ),
+            "moss_base_ab2_20nfe.json": (
+                "tcfg_15_reuse20",
+                {"MOSSRowW8A16CLIPLoader", "MOSSImageAccelerate", "MOSSPinnedTCFGScheduler", "MOSSRestartedAB2Sampler", "SamplerCustomAdvanced"},
+            ),
+            "moss_base_quant_lora_ab2_24nfe.json": (
+                "tcfg_15",
+                {
+                    "MOSSRowW8A16CLIPLoader",
+                    "MOSSQuantLoRADelivery",
+                    "MOSSImageAccelerate",
+                    "MOSSPinnedTCFGScheduler",
+                    "MOSSRestartedAB2Sampler",
+                    "SamplerCustomAdvanced",
+                },
+            ),
+        }
+        lo, hi = plan.WARMUP_RANGE
+        for name, (preset, required_types) in expected.items():
+            wf = self.workflows[name]
+            types_present = {n["type"] for n in wf["nodes"]}
+            self.assertTrue(required_types <= types_present, f"{name}: missing {required_types - types_present}")
+            accel = next(n for n in wf["nodes"] if n["type"] == "MOSSImageAccelerate")
+            named = accel["widgets_values_named"]
+            self.assertEqual(named["preset"], preset, name)
+            self.assertGreaterEqual(named["warmup"], lo, name)
+            self.assertLessEqual(named["warmup"], hi, name)
+            if "MOSSPinnedTCFGScheduler" in types_present:
+                sched = next(n for n in wf["nodes"] if n["type"] == "MOSSPinnedTCFGScheduler")["widgets_values_named"]
+                samp = next(n for n in wf["nodes"] if n["type"] == "MOSSRestartedAB2Sampler")["widgets_values_named"]
+                self.assertAlmostEqual(sched["cutoff_sigma"], samp["cfg_cutoff_sigma"], places=9, msg=name)
+            if name == "moss_base_quant_lora_ab2_24nfe.json":
+                qlora = next(n for n in wf["nodes"] if n["type"] == "MOSSQuantLoRADelivery")["widgets_values_named"]
+                self.assertEqual(qlora["mode"], "reference_fp32")
+                self.assertEqual((qlora["style"], qlora["speed"], qlora["character"]), ("(none)", "(none)", "(none)"))
 
 
 if __name__ == "__main__":

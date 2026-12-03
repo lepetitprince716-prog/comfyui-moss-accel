@@ -113,6 +113,47 @@ class MOSSSlimCLIPLoader(io.ComfyNode):
         return io.NodeOutput(slim_te.load_slim_clip(clip_name, drop_vision_tower=drop_vision_tower))
 
 
+class MOSSQuantLoRADelivery(io.ComfyNode):
+    @classmethod
+    def define_schema(cls) -> io.Schema:
+        choices = ["(none)"] + [name for name in folder_paths.get_filename_list("loras")
+                                if name.lower().endswith(".safetensors")]
+        inputs = [io.Model.Input("model")]
+        for slot in ("style", "speed", "character"):
+            inputs.extend([
+                io.Combo.Input(slot, options=choices, default="(none)"),
+                io.Float.Input(f"{slot}_strength", default=1.0, min=-10.0, max=10.0, step=0.001),
+            ])
+        return io.Schema(
+            node_id="MOSSQuantLoRADelivery",
+            display_name="MOSS Quant LoRA Delivery",
+            category="advanced/loaders",
+            description=(
+                "Adds up to three linear LoRAs to the diffusion model as parallel residuals, without merging "
+                "or requantizing base weights. Text-encoder keys are ignored. A slot at zero strength does nothing."
+            ),
+            inputs=inputs + [io.Combo.Input(
+                "mode", options=["reference_fp32", "packed_bf16"], optional=True, default="reference_fp32",
+                tooltip="reference_fp32: FP32 residuals and accumulation. packed_bf16: packs ranks for BF16 matmuls, "
+                        "with FP32 accumulation and some BF16 rounding.",
+            )],
+            outputs=[io.Model.Output()],
+        )
+
+    @classmethod
+    def execute(cls, model, style: str = "(none)", style_strength: float = 1.0,
+                speed: str = "(none)", speed_strength: float = 1.0,
+                character: str = "(none)", character_strength: float = 1.0,
+                mode: str = "reference_fp32") -> io.NodeOutput:
+        from .lora_delivery import build_stack
+
+        slots = (("style", style, style_strength), ("speed", speed, speed_strength),
+                 ("character", character, character_strength))
+        adapters = [(slot, folder_paths.get_full_path_or_raise("loras", name), strength)
+                    for slot, name, strength in slots if name != "(none)" and strength != 0.0]
+        return io.NodeOutput(build_stack(model, adapters, mode))
+
+
 class MOSSRestartedAB2Sampler(io.ComfyNode):
     @classmethod
     def define_schema(cls) -> io.Schema:
@@ -174,6 +215,7 @@ class MOSSImageAccelerateExtension(ComfyExtension):
             MOSSPinnedTCFGScheduler,
             MOSSRowW8A16CLIPLoader,
             MOSSSlimCLIPLoader,
+            MOSSQuantLoRADelivery,
         ]
 
 

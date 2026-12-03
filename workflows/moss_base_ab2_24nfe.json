@@ -1,0 +1,1264 @@
+{
+  "last_node_id": 18,
+  "last_link_id": 17,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "UNETLoader",
+      "pos": [
+        520,
+        620
+      ],
+      "size": [
+        320,
+        82
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "unet_name",
+          "name": "unet_name",
+          "type": "COMBO",
+          "link": null,
+          "widget": {
+            "name": "unet_name"
+          }
+        },
+        {
+          "localized_name": "weight_dtype",
+          "name": "weight_dtype",
+          "type": "COMBO",
+          "link": null,
+          "widget": {
+            "name": "weight_dtype"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "MODEL",
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "title": "MOSS-Image-Base DiT (INT8 convrot)",
+      "properties": {
+        "Node name for S&R": "UNETLoader"
+      },
+      "widgets_values": [
+        "moss_image_base_int8_convrot.safetensors",
+        "default"
+      ],
+      "widgets_values_named": {
+        "unet_name": "moss_image_base_int8_convrot.safetensors",
+        "weight_dtype": "default"
+      }
+    },
+    {
+      "id": 2,
+      "type": "LoraLoaderModelOnly",
+      "pos": [
+        900,
+        620
+      ],
+      "size": [
+        320,
+        82
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 4,
+      "inputs": [
+        {
+          "localized_name": "model",
+          "name": "model",
+          "type": "MODEL",
+          "link": 1
+        },
+        {
+          "localized_name": "lora_name",
+          "name": "lora_name",
+          "type": "COMBO",
+          "link": null,
+          "widget": {
+            "name": "lora_name"
+          }
+        },
+        {
+          "localized_name": "strength_model",
+          "name": "strength_model",
+          "type": "FLOAT",
+          "link": null,
+          "widget": {
+            "name": "strength_model"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "MODEL",
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            2
+          ]
+        }
+      ],
+      "title": "Optional Base Style LoRA (bypassed)",
+      "properties": {
+        "Node name for S&R": "LoraLoaderModelOnly"
+      },
+      "widgets_values": [
+        "style_lora.safetensors",
+        0.95
+      ],
+      "widgets_values_named": {
+        "lora_name": "style_lora.safetensors",
+        "strength_model": 0.95
+      }
+    },
+    {
+      "id": 3,
+      "type": "ModelSamplingAuraFlow",
+      "pos": [
+        520,
+        920
+      ],
+      "size": [
+        320,
+        82
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "model",
+          "name": "model",
+          "type": "MODEL",
+          "link": 2
+        },
+        {
+          "localized_name": "shift",
+          "name": "shift",
+          "type": "FLOAT",
+          "link": null,
+          "widget": {
+            "name": "shift"
+          }
+        },
+        {
+          "localized_name": "sampling",
+          "name": "sampling",
+          "type": "COMBO",
+          "link": null,
+          "widget": {
+            "name": "sampling"
+          },
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "MODEL",
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            3
+          ]
+        }
+      ],
+      "title": "Flow Shift (5.0)",
+      "properties": {
+        "Node name for S&R": "ModelSamplingAuraFlow"
+      },
+      "widgets_values": [
+        5.0,
+        "flow"
+      ],
+      "widgets_values_named": {
+        "shift": 5.0,
+        "sampling": "flow"
+      }
+    },
+    {
+      "id": 4,
+      "type": "SkipLayerGuidanceDiTSimple",
+      "pos": [
+        900,
+        920
+      ],
+      "size": [
+        340,
+        130
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "model",
+          "name": "model",
+          "type": "MODEL",
+          "link": 3
+        },
+        {
+          "localized_name": "double_layers",
+          "name": "double_layers",
+          "type": "STRING",
+          "link": null,
+          "widget": {
+            "name": "double_layers"
+          }
+        },
+        {
+          "localized_name": "single_layers",
+          "name": "single_layers",
+          "type": "STRING",
+          "link": null,
+          "widget": {
+            "name": "single_layers"
+          }
+        },
+        {
+          "localized_name": "start_percent",
+          "name": "start_percent",
+          "type": "FLOAT",
+          "link": null,
+          "widget": {
+            "name": "start_percent"
+          }
+        },
+        {
+          "localized_name": "end_percent",
+          "name": "end_percent",
+          "type": "FLOAT",
+          "link": null,
+          "widget": {
+            "name": "end_percent"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "MODEL",
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            6
+          ]
+        }
+      ],
+      "title": "SLG Block 22",
+      "properties": {
+        "Node name for S&R": "SkipLayerGuidanceDiTSimple"
+      },
+      "widgets_values": [
+        "",
+        "22",
+        0.0,
+        1.0
+      ],
+      "widgets_values_named": {
+        "double_layers": "",
+        "single_layers": "22",
+        "start_percent": 0.0,
+        "end_percent": 1.0
+      }
+    },
+    {
+      "id": 5,
+      "type": "MOSSRowW8A16CLIPLoader",
+      "pos": [
+        520,
+        760
+      ],
+      "size": [
+        320,
+        58
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "clip_name",
+          "name": "clip_name",
+          "type": "COMBO",
+          "link": null,
+          "widget": {
+            "name": "clip_name"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "CLIP",
+          "name": "CLIP",
+          "type": "CLIP",
+          "links": [
+            4,
+            5
+          ]
+        }
+      ],
+      "title": "Row-W8A16 Slim TE (7.94 GB)",
+      "properties": {
+        "Node name for S&R": "MOSSRowW8A16CLIPLoader"
+      },
+      "widgets_values": [
+        "qwen3.5_9b_row_w8a16_slim.safetensors"
+      ],
+      "widgets_values_named": {
+        "clip_name": "qwen3.5_9b_row_w8a16_slim.safetensors"
+      }
+    },
+    {
+      "id": 6,
+      "type": "VAELoader",
+      "pos": [
+        520,
+        1080
+      ],
+      "size": [
+        320,
+        58
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "vae_name",
+          "name": "vae_name",
+          "type": "COMBO",
+          "link": null,
+          "widget": {
+            "name": "vae_name"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "VAE",
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            16
+          ]
+        }
+      ],
+      "title": "Flux2 VAE (small)",
+      "properties": {
+        "Node name for S&R": "VAELoader"
+      },
+      "widgets_values": [
+        "flux2-vae_small.safetensors"
+      ],
+      "widgets_values_named": {
+        "vae_name": "flux2-vae_small.safetensors"
+      }
+    },
+    {
+      "id": 7,
+      "type": "CLIPTextEncode",
+      "pos": [
+        520,
+        80
+      ],
+      "size": [
+        420,
+        200
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "clip",
+          "name": "clip",
+          "type": "CLIP",
+          "link": 4
+        },
+        {
+          "localized_name": "text",
+          "name": "text",
+          "type": "STRING",
+          "link": null,
+          "widget": {
+            "name": "text"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "CONDITIONING",
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "links": [
+            8
+          ]
+        }
+      ],
+      "title": "Positive Prompt (3-paragraph prose)",
+      "properties": {
+        "Node name for S&R": "CLIPTextEncode"
+      },
+      "widgets_values": [
+        "An adult woman dancer in her late twenties wearing an ink-black modern kimono wrap with wide flowing indigo-and-ivory silk sleeves and a woven obi sash spins dynamically across a rain-dampened stone temple courtyard beneath crisscrossing rows of paper festival lanterns. Arched in a sweeping diagonal mid-spin twist, her right hand holds the wooden wand of a long billowing crimson silk dance ribbon trailing in a bright spiral arc through the night air while her left palm rests lightly against her waist sash, her dark hair fanning outward amid swirling scarlet autumn maple leaves.\n\nSteep high-angle three-quarter action shot looking down from an upper wooden temple balcony, shadowed maple boughs framing the upper-left corner for depth; warm amber-orange light from dozens of suspended paper lanterns pools across the wet stone flagstones and illuminates her upturned face and spinning sleeves against deep midnight-indigo roof eaves.\n\nModern theatrical anime illustration with expressive kinetic ink linework, a modern anime face with an adult's proportions, large vivid eyes with gradient irises and layered highlights, a small nose and a narrow chin; glossy dark hair fanning in fine strand lines, muted wet charcoal stone and deep indigo base with warm lantern amber and a single sweeping scarlet silk-and-maple accent."
+      ],
+      "widgets_values_named": {
+        "text": "An adult woman dancer in her late twenties wearing an ink-black modern kimono wrap with wide flowing indigo-and-ivory silk sleeves and a woven obi sash spins dynamically across a rain-dampened stone temple courtyard beneath crisscrossing rows of paper festival lanterns. Arched in a sweeping diagonal mid-spin twist, her right hand holds the wooden wand of a long billowing crimson silk dance ribbon trailing in a bright spiral arc through the night air while her left palm rests lightly against her waist sash, her dark hair fanning outward amid swirling scarlet autumn maple leaves.\n\nSteep high-angle three-quarter action shot looking down from an upper wooden temple balcony, shadowed maple boughs framing the upper-left corner for depth; warm amber-orange light from dozens of suspended paper lanterns pools across the wet stone flagstones and illuminates her upturned face and spinning sleeves against deep midnight-indigo roof eaves.\n\nModern theatrical anime illustration with expressive kinetic ink linework, a modern anime face with an adult's proportions, large vivid eyes with gradient irises and layered highlights, a small nose and a narrow chin; glossy dark hair fanning in fine strand lines, muted wet charcoal stone and deep indigo base with warm lantern amber and a single sweeping scarlet silk-and-maple accent."
+      },
+      "color": "#1c3828",
+      "bgcolor": "#234732"
+    },
+    {
+      "id": 8,
+      "type": "CLIPTextEncode",
+      "pos": [
+        520,
+        320
+      ],
+      "size": [
+        420,
+        180
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "clip",
+          "name": "clip",
+          "type": "CLIP",
+          "link": 5
+        },
+        {
+          "localized_name": "text",
+          "name": "text",
+          "type": "STRING",
+          "link": null,
+          "widget": {
+            "name": "text"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "CONDITIONING",
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "links": [
+            9
+          ]
+        }
+      ],
+      "title": "Negative Prompt",
+      "properties": {
+        "Node name for S&R": "CLIPTextEncode"
+      },
+      "widgets_values": [
+        "nsfw, worst quality, lowres, blurry, bad anatomy, watermark, text, logo, signature, artist name, jpeg artifact, photorealistic, real person, selfie, photograph, 3d render, extra fingers, fused fingers, missing fingers, backwards hand, extra hands, extra arms, malformed hands"
+      ],
+      "widgets_values_named": {
+        "text": "nsfw, worst quality, lowres, blurry, bad anatomy, watermark, text, logo, signature, artist name, jpeg artifact, photorealistic, real person, selfie, photograph, 3d render, extra fingers, fused fingers, missing fingers, backwards hand, extra hands, extra arms, malformed hands"
+      },
+      "color": "#3d1e25",
+      "bgcolor": "#4d262f"
+    },
+    {
+      "id": 9,
+      "type": "EmptyFlux2LatentImage",
+      "pos": [
+        980,
+        80
+      ],
+      "size": [
+        260,
+        106
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "width",
+          "name": "width",
+          "type": "INT",
+          "link": null,
+          "widget": {
+            "name": "width"
+          }
+        },
+        {
+          "localized_name": "height",
+          "name": "height",
+          "type": "INT",
+          "link": null,
+          "widget": {
+            "name": "height"
+          }
+        },
+        {
+          "localized_name": "batch_size",
+          "name": "batch_size",
+          "type": "INT",
+          "link": null,
+          "widget": {
+            "name": "batch_size"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "LATENT",
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            14
+          ]
+        }
+      ],
+      "title": "Base Latent (1248 x 832)",
+      "properties": {
+        "Node name for S&R": "EmptyFlux2LatentImage"
+      },
+      "widgets_values": [
+        1248,
+        832,
+        1
+      ],
+      "widgets_values_named": {
+        "width": 1248,
+        "height": 832,
+        "batch_size": 1
+      }
+    },
+    {
+      "id": 10,
+      "type": "MOSSImageAccelerate",
+      "pos": [
+        1340,
+        620
+      ],
+      "size": [
+        330,
+        154
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "model",
+          "name": "model",
+          "type": "MODEL",
+          "link": 6
+        },
+        {
+          "localized_name": "preset",
+          "name": "preset",
+          "type": "COMBO",
+          "link": null,
+          "widget": {
+            "name": "preset"
+          }
+        },
+        {
+          "localized_name": "warmup",
+          "name": "warmup",
+          "type": "FLOAT",
+          "link": null,
+          "widget": {
+            "name": "warmup"
+          },
+          "shape": 7
+        },
+        {
+          "localized_name": "pattern",
+          "name": "pattern",
+          "type": "STRING",
+          "link": null,
+          "widget": {
+            "name": "pattern"
+          },
+          "shape": 7
+        },
+        {
+          "localized_name": "skip_mode",
+          "name": "skip_mode",
+          "type": "COMBO",
+          "link": null,
+          "widget": {
+            "name": "skip_mode"
+          },
+          "shape": 7
+        },
+        {
+          "localized_name": "cache_space",
+          "name": "cache_space",
+          "type": "COMBO",
+          "link": null,
+          "widget": {
+            "name": "cache_space"
+          },
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "MODEL",
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            7
+          ]
+        }
+      ],
+      "title": "MOSS Accelerate (tcfg_15, 24 NFE)",
+      "properties": {
+        "Node name for S&R": "MOSSImageAccelerate"
+      },
+      "widgets_values": [
+        "tcfg_15",
+        0.6,
+        "N",
+        "hold",
+        "x0"
+      ],
+      "widgets_values_named": {
+        "preset": "tcfg_15",
+        "warmup": 0.6,
+        "pattern": "N",
+        "skip_mode": "hold",
+        "cache_space": "x0"
+      }
+    },
+    {
+      "id": 11,
+      "type": "CFGGuider",
+      "pos": [
+        1730,
+        620
+      ],
+      "size": [
+        260,
+        106
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "model",
+          "name": "model",
+          "type": "MODEL",
+          "link": 7
+        },
+        {
+          "localized_name": "positive",
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 8
+        },
+        {
+          "localized_name": "negative",
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 9
+        },
+        {
+          "localized_name": "cfg",
+          "name": "cfg",
+          "type": "FLOAT",
+          "link": null,
+          "widget": {
+            "name": "cfg"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "GUIDER",
+          "name": "GUIDER",
+          "type": "GUIDER",
+          "links": [
+            11
+          ]
+        }
+      ],
+      "title": "CFG 3.0 Guider",
+      "properties": {
+        "Node name for S&R": "CFGGuider"
+      },
+      "widgets_values": [
+        3.0
+      ],
+      "widgets_values_named": {
+        "cfg": 3.0
+      }
+    },
+    {
+      "id": 12,
+      "type": "RandomNoise",
+      "pos": [
+        1340,
+        840
+      ],
+      "size": [
+        330,
+        82
+      ],
+      "flags": {},
+      "order": 11,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "noise_seed",
+          "name": "noise_seed",
+          "type": "INT",
+          "link": null,
+          "widget": {
+            "name": "noise_seed"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "NOISE",
+          "name": "NOISE",
+          "type": "NOISE",
+          "links": [
+            10
+          ]
+        }
+      ],
+      "title": "Noise Seed",
+      "properties": {
+        "Node name for S&R": "RandomNoise"
+      },
+      "widgets_values": [
+        2026120213,
+        "randomize"
+      ],
+      "widgets_values_named": {
+        "noise_seed": 2026120213,
+        "control_after_generate": "randomize"
+      }
+    },
+    {
+      "id": 13,
+      "type": "MOSSPinnedTCFGScheduler",
+      "pos": [
+        1340,
+        960
+      ],
+      "size": [
+        330,
+        130
+      ],
+      "flags": {},
+      "order": 12,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "steps",
+          "name": "steps",
+          "type": "INT",
+          "link": null,
+          "widget": {
+            "name": "steps"
+          }
+        },
+        {
+          "localized_name": "guided_steps",
+          "name": "guided_steps",
+          "type": "INT",
+          "link": null,
+          "widget": {
+            "name": "guided_steps"
+          }
+        },
+        {
+          "localized_name": "cutoff_sigma",
+          "name": "cutoff_sigma",
+          "type": "FLOAT",
+          "link": null,
+          "widget": {
+            "name": "cutoff_sigma"
+          }
+        },
+        {
+          "localized_name": "shift",
+          "name": "shift",
+          "type": "FLOAT",
+          "link": null,
+          "widget": {
+            "name": "shift"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "SIGMAS",
+          "name": "SIGMAS",
+          "type": "SIGMAS",
+          "links": [
+            13
+          ]
+        }
+      ],
+      "title": "Pinned TCFG Sigmas (15st, 9 guided, 0.701)",
+      "properties": {
+        "Node name for S&R": "MOSSPinnedTCFGScheduler"
+      },
+      "widgets_values": [
+        15,
+        9,
+        0.701,
+        5.0
+      ],
+      "widgets_values_named": {
+        "steps": 15,
+        "guided_steps": 9,
+        "cutoff_sigma": 0.701,
+        "shift": 5.0
+      }
+    },
+    {
+      "id": 14,
+      "type": "MOSSRestartedAB2Sampler",
+      "pos": [
+        1730,
+        840
+      ],
+      "size": [
+        260,
+        82
+      ],
+      "flags": {},
+      "order": 13,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "cfg_cutoff_sigma",
+          "name": "cfg_cutoff_sigma",
+          "type": "FLOAT",
+          "link": null,
+          "widget": {
+            "name": "cfg_cutoff_sigma"
+          }
+        },
+        {
+          "localized_name": "ratio_cap",
+          "name": "ratio_cap",
+          "type": "FLOAT",
+          "link": null,
+          "widget": {
+            "name": "ratio_cap"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "SAMPLER",
+          "name": "SAMPLER",
+          "type": "SAMPLER",
+          "links": [
+            12
+          ]
+        }
+      ],
+      "title": "Restarted AB2 Sampler (cap 0.50)",
+      "properties": {
+        "Node name for S&R": "MOSSRestartedAB2Sampler"
+      },
+      "widgets_values": [
+        0.701,
+        0.5
+      ],
+      "widgets_values_named": {
+        "cfg_cutoff_sigma": 0.701,
+        "ratio_cap": 0.5
+      }
+    },
+    {
+      "id": 15,
+      "type": "SamplerCustomAdvanced",
+      "pos": [
+        2060,
+        620
+      ],
+      "size": [
+        280,
+        146
+      ],
+      "flags": {},
+      "order": 14,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "noise",
+          "name": "noise",
+          "type": "NOISE",
+          "link": 10
+        },
+        {
+          "localized_name": "guider",
+          "name": "guider",
+          "type": "GUIDER",
+          "link": 11
+        },
+        {
+          "localized_name": "sampler",
+          "name": "sampler",
+          "type": "SAMPLER",
+          "link": 12
+        },
+        {
+          "localized_name": "sigmas",
+          "name": "sigmas",
+          "type": "SIGMAS",
+          "link": 13
+        },
+        {
+          "localized_name": "latent_image",
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 14
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "output",
+          "name": "output",
+          "type": "LATENT",
+          "links": [
+            15
+          ]
+        },
+        {
+          "localized_name": "denoised_output",
+          "name": "denoised_output",
+          "type": "LATENT",
+          "links": []
+        }
+      ],
+      "title": "24-NFE Sampler (9 guided + 6 unguided)",
+      "properties": {
+        "Node name for S&R": "SamplerCustomAdvanced"
+      }
+    },
+    {
+      "id": 16,
+      "type": "VAEDecode",
+      "pos": [
+        2400,
+        620
+      ],
+      "size": [
+        220,
+        46
+      ],
+      "flags": {},
+      "order": 15,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "samples",
+          "name": "samples",
+          "type": "LATENT",
+          "link": 15
+        },
+        {
+          "localized_name": "vae",
+          "name": "vae",
+          "type": "VAE",
+          "link": 16
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "IMAGE",
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            17
+          ]
+        }
+      ],
+      "title": "Decode Base",
+      "properties": {
+        "Node name for S&R": "VAEDecode"
+      }
+    },
+    {
+      "id": 17,
+      "type": "SaveImage",
+      "pos": [
+        2680,
+        620
+      ],
+      "size": [
+        300,
+        270
+      ],
+      "flags": {},
+      "order": 16,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "images",
+          "name": "images",
+          "type": "IMAGE",
+          "link": 17
+        },
+        {
+          "localized_name": "filename_prefix",
+          "name": "filename_prefix",
+          "type": "STRING",
+          "link": null,
+          "widget": {
+            "name": "filename_prefix"
+          }
+        }
+      ],
+      "outputs": [],
+      "title": "Save Base Image",
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "moss_base_ab2_24nfe"
+      ],
+      "widgets_values_named": {
+        "filename_prefix": "moss_base_ab2_24nfe"
+      }
+    },
+    {
+      "id": 18,
+      "type": "MarkdownNote",
+      "pos": [
+        40,
+        80
+      ],
+      "size": [
+        420,
+        380
+      ],
+      "flags": {},
+      "order": 17,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "title": "Quick Guide",
+      "properties": {
+        "cwc_role": "guide"
+      },
+      "widgets_values": [
+        "# MOSS-Image-Base Restarted AB2 (4.0x Zero-Training · 15 steps / 24 NFE)\n\n**Sweet spot:** 9 guided + 6 unguided steps pinned at `sigma 0.701` with `MOSSRestartedAB2Sampler` (`ratio_cap 0.50`). ~4.0x faster than 50-step Base with zero training.\n\n**Tips:**\n- Pick your local filenames in `UNETLoader`, `MOSSRowW8A16CLIPLoader`, and `VAELoader`.\n- Under aggressive style LoRAs or community merges where you prefer extra margin, switch to `moss_base_tcfg20.json`.\n- For INT8 ConvRot + LoRA stacking without requantization drift, use `moss_base_quant_lora_ab2_24nfe.json`."
+      ],
+      "widgets_values_named": {
+        "text": "# MOSS-Image-Base Restarted AB2 (4.0x Zero-Training · 15 steps / 24 NFE)\n\n**Sweet spot:** 9 guided + 6 unguided steps pinned at `sigma 0.701` with `MOSSRestartedAB2Sampler` (`ratio_cap 0.50`). ~4.0x faster than 50-step Base with zero training.\n\n**Tips:**\n- Pick your local filenames in `UNETLoader`, `MOSSRowW8A16CLIPLoader`, and `VAELoader`.\n- Under aggressive style LoRAs or community merges where you prefer extra margin, switch to `moss_base_tcfg20.json`.\n- For INT8 ConvRot + LoRA stacking without requantization drift, use `moss_base_quant_lora_ab2_24nfe.json`."
+      },
+      "color": "#432",
+      "bgcolor": "#653"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      0,
+      "MODEL"
+    ],
+    [
+      2,
+      2,
+      0,
+      3,
+      0,
+      "MODEL"
+    ],
+    [
+      3,
+      3,
+      0,
+      4,
+      0,
+      "MODEL"
+    ],
+    [
+      4,
+      5,
+      0,
+      7,
+      0,
+      "CLIP"
+    ],
+    [
+      5,
+      5,
+      0,
+      8,
+      0,
+      "CLIP"
+    ],
+    [
+      6,
+      4,
+      0,
+      10,
+      0,
+      "MODEL"
+    ],
+    [
+      7,
+      10,
+      0,
+      11,
+      0,
+      "MODEL"
+    ],
+    [
+      8,
+      7,
+      0,
+      11,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      9,
+      8,
+      0,
+      11,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      10,
+      12,
+      0,
+      15,
+      0,
+      "NOISE"
+    ],
+    [
+      11,
+      11,
+      0,
+      15,
+      1,
+      "GUIDER"
+    ],
+    [
+      12,
+      14,
+      0,
+      15,
+      2,
+      "SAMPLER"
+    ],
+    [
+      13,
+      13,
+      0,
+      15,
+      3,
+      "SIGMAS"
+    ],
+    [
+      14,
+      9,
+      0,
+      15,
+      4,
+      "LATENT"
+    ],
+    [
+      15,
+      15,
+      0,
+      16,
+      0,
+      "LATENT"
+    ],
+    [
+      16,
+      6,
+      0,
+      16,
+      1,
+      "VAE"
+    ],
+    [
+      17,
+      16,
+      0,
+      17,
+      0,
+      "IMAGE"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "01 Prompts & Latent",
+      "bounding": [
+        490,
+        20,
+        780,
+        520
+      ],
+      "color": "#2b4c3b",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "02 Models & Loaders",
+      "bounding": [
+        490,
+        560,
+        780,
+        620
+      ],
+      "color": "#3f5f78",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "03 Pinned TCFG + Restarted AB2 & Save",
+      "bounding": [
+        1310,
+        560,
+        1700,
+        570
+      ],
+      "color": "#4f4378",
+      "font_size": 24,
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.75,
+      "offset": [
+        40,
+        40
+      ]
+    }
+  },
+  "version": 0.4
+}

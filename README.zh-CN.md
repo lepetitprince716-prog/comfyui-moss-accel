@@ -83,9 +83,36 @@ UNETLoader -> (LoraLoaderModelOnly) -> ModelSamplingAuraFlow -> MOSS-Image Accel
 `MOSS-Image Accelerate: preset fast, 25 steps (coverage 1.00, 25.00 equivalent steps), plan FFFFFFFFFCSFCSFCSFCSFCSFF, forwards 35 of 50 (plan 35), served F15 C5 S5`。
 其中 `coverage` 表示本次采样覆盖完整噪声曲线的比例，见下文「局部去噪与等效步数密度」。
 
+### 可选：量化底模的 LoRA 加载节点
+
+在 `MODEL` 连线上使用 **MOSS Quant LoRA Delivery**（`MOSSQuantLoRADelivery`），代替 `LoraLoaderModelOnly` 加载同一批 LoRA。`style`、`speed`、`character` 三槽从 ComfyUI 的 `loras` 目录读取 `.safetensors`，各自可设正、负强度。选 `(none)` 或强度为 `0` 时跳过该槽。节点只处理扩散模型的线性 LoRA；会跳过文本编码器张量，对不支持或找不到目标的扩散模型张量报错。
+
+节点在前向时并行加上 LoRA 输出，保留 INT8 ConvRot 等底模权重不变。默认 `reference_fp32` 用 FP32 计算残差，求和后只转回一次模型输出的精度。`packed_bf16` 拼接各 LoRA 的秩，减少 BF16 矩阵乘法的调用次数，精度略有损失。挂钩的融合投影会改走模块前向，确保 LoRA 被调用。LoRA 缓冲在挂钩期间留在执行设备上，ComfyUI 卸载钩子时释放；这部分缓冲未计入 DynamicVRAM 的权重预算。
+
 ---
 
 ## 示例工作流
+
+拖入画布用 `.json`，Prompt API 用 `.api.json`；NFE 为实际 DiT 前向次数，非步数。
+
+| 方案 | 画布 UI | API | 内置预设与步数 |
+|---|---|---|---|
+| MOSS-Image 双段 | [JSON](workflows/moss_accel_two_pass.json) | [JSON](workflows/moss_accel_two_pass.api.json) | `fast` (25) → `refine` (7) |
+| Base-50 双段 2 MP | [JSON](workflows/moss_base50_fast50_two_pass.json) | [JSON](workflows/moss_base50_fast50_two_pass.api.json) | `fast_50` (50) → `refine` (9) |
+| OPD 海报（仅 SFT 旧版） | [JSON](workflows/moss_opd12_refine7_poster.json) | [JSON](workflows/moss_opd12_refine7_poster.api.json) | 12 步 CFG 1 蒸馏 → `refine` (7) |
+| Base 截断 CFG（强 LoRA / 融合模最稳） | [JSON](workflows/moss_base_tcfg20.json) | [JSON](workflows/moss_base_tcfg20.api.json) | `tcfg_20`，20 步 / 33 NFE（约 3.0×） |
+| Base 重启 AB2（4× 甜点） | [JSON](workflows/moss_base_ab2_24nfe.json) | [JSON](workflows/moss_base_ab2_24nfe.api.json) | `tcfg_15`，15 步 / 24 NFE（约 4.0×） |
+| Base CFG 复用 + 重启 AB2（5× 极速） | [JSON](workflows/moss_base_ab2_20nfe.json) | [JSON](workflows/moss_base_ab2_20nfe.api.json) | `tcfg_15_reuse20`，15 步 / 20 NFE（约 5.0×） |
+| 全家桶：量化 LoRA + 重启 AB2 | [JSON](workflows/moss_base_quant_lora_ab2_24nfe.json) | — | `MOSSRowW8A16CLIPLoader` + `MOSSQuantLoRADelivery` + `tcfg_15`（24 NFE） |
+
+> **叠加 [`comfyui-blackwell-accel`](https://github.com/lepetitprince716-prog/comfyui-blackwell-accel)（RTX 50 系比特级精确 `1.75×–2.31×`）：**
+> 在 Blackwell 显卡（RTX 5070 / 5080 / 5090）上，本套零训练降前向预设可直接与 `comfyui-blackwell-accel` 的 Triton 融合算子（`BlackwellPhaseOne`）叠加。
+> 将 `BlackwellPhaseOne` 串联在 `MOSSQuantLoRADelivery`（或 `UNETLoader`）之后、`ModelSamplingAuraFlow` / `MOSSImageAccelerate` 之前的 `MODEL` 线上即可乘算提速，算子精度比特级一致。
+> 接线位置可直接参考 `workflows/moss_base_quant_lora_ab2_24nfe.json` 中的可选分组说明。
+
+> **从 OPD v1（`#3063613`）升级 / 社区融合模（`reahoshi`、`kromoss`）/ `896×1600` 兼容说明：**
+> OPD v1（`moss_opd_fast12_v1.safetensors`）仅针对 `MOSS-Image-SFT` 的 `CFG 1.0` 蒸馏，用于 `MOSS-Image-Base`、社区融合底模（`reahoshi`、`kromoss`）或 `896×1600` 竖长画幅时容易崩图。
+> 请改用上表零训练 Base 工作流：融合模与强风格 LoRA 优先用 `moss_base_tcfg20.json`（3.0×，稳健余量最大），日常均衡选 `moss_base_ab2_24nfe.json` 或 `moss_base_quant_lora_ab2_24nfe.json`（4.0×），无需蒸馏 LoRA 且全画幅稳定。
 
 <p align="center">
   <img src="https://huggingface.co/kefallrain/comfyui-moss-accel/resolve/main/assets/01-workflow-architecture-zh.png" alt="双段工作流" width="880">
@@ -157,7 +184,7 @@ RTX 5080 + ComfyUI 0.46.0，MOSS-Image `int8` ConvRot，`er_sde` / `simple`，CF
 | 两遍 `fast_50` + `refine` + Base 原生风格 LoRA（`LoraLoaderModelOnly`） | `1728 × 1152` / `1152 × 1728`（2.0 MP） | 48 + 12 | **37.2–39.0 s** | **像素翻倍仍快 14–18%** |
 
 - **32 GB 内存 Windows 实测**：`MOSSRowW8A16CLIPLoader` 接入 `v0.46+` 原生 `aimdo` `ModelMMAP` 并采用点对点叶参数赋值后，32 层编码器冷组装仅需 **`0.73 s`**、CPU 私有提交增量仅 **`+0.13 GB`**（全流程峰值 `16.8 GB`，32 GB 内存整机仍余 `21.3 GB` 虚拟内存；绕开 [Comfy-Org/ComfyUI#18019](https://github.com/Comfy-Org/ComfyUI/issues/18019)）。
-- **风格 LoRA 搭配提示**：在 **MOSS-Image-Base**（50 步 + SLG 22）上优先搭配 Base 原生训练的风格 LoRA（用 `LoraLoaderModelOnly`，切勿用 Bypass 加载器）；纯 SFT 训练的 LoRA 在 Base 上可能出现肢体漂移。
+- **风格 LoRA 搭配提示**：在 **MOSS-Image-Base**（50 步 + SLG 22）上优先搭配 Base 原生训练的风格 LoRA；纯 SFT 训练的 LoRA 在 Base 上可能出现肢体漂移。复现上表应使用 `LoraLoaderModelOnly`，不应换成原生 `LoraLoaderBypassModelOnly`。上表未使用可选的量化 LoRA 加载节点。
 
 ### MOSS-Image-Base 3× / 4× 零训练实测
 
