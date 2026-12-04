@@ -1142,15 +1142,15 @@
       "mode": 0,
       "inputs": [],
       "outputs": [],
-      "title": "Optional BlackwellPhaseOne Drop-In",
+      "title": "Alternative RTX 50-Series LoRA Path",
       "properties": {
         "cwc_role": "optional_stack"
       },
       "widgets_values": [
-        "## Optional RTX 50-Series Stacking (`comfyui-blackwell-accel`)\n\nOn Blackwell GPUs (RTX 5070 / 5080 / 5090), install `comfyui-blackwell-accel` and drop `BlackwellPhaseOne` onto the `MODEL` wire right after `MOSSQuantLoRADelivery` (before `ModelSamplingAuraFlow` / `MOSSImageAccelerate`) for an additional **bit-exact 1.75x-2.31x** Triton fused-kernel speedup on top of 24-NFE AB2.\n\nRepo: `github.com/lepetitprince716-prog/comfyui-blackwell-accel`"
+        "## RTX 50-Series Alternative (INT8 + active LoRA)\n\nThe default 24-NFE canvas uses `MOSSQuantLoRADelivery (reference_fp32)`. With Blackwell Triton, replace that loader with `LoraLoaderBypassModelOnly` → `BlackwellPhaseOne (bypass=True, moss_situ=True, epilogue_mode=\"auto\")`. Keep the downstream AuraFlow, SLG and MOSS acceleration nodes. Do not chain the two LoRA paths.\n\nThe v2.0 benchmark of 7.41 s used RTX 5080, 896×1600, a style LoRA at 0.85 and `tcfg_15_reuse20` (20 NFE), not this canvas's default 24 NFE.\n\nRepo: https://github.com/lepetitprince716-prog/comfyui-blackwell-accel"
       ],
       "widgets_values_named": {
-        "text": "## Optional RTX 50-Series Stacking (`comfyui-blackwell-accel`)\n\nOn Blackwell GPUs (RTX 5070 / 5080 / 5090), install `comfyui-blackwell-accel` and drop `BlackwellPhaseOne` onto the `MODEL` wire right after `MOSSQuantLoRADelivery` (before `ModelSamplingAuraFlow` / `MOSSImageAccelerate`) for an additional **bit-exact 1.75x-2.31x** Triton fused-kernel speedup on top of 24-NFE AB2.\n\nRepo: `github.com/lepetitprince716-prog/comfyui-blackwell-accel`"
+        "text": "## RTX 50-Series Alternative (INT8 + active LoRA)\n\nThe default 24-NFE canvas uses `MOSSQuantLoRADelivery (reference_fp32)`. With Blackwell Triton, replace that loader with `LoraLoaderBypassModelOnly` → `BlackwellPhaseOne (bypass=True, moss_situ=True, epilogue_mode=\"auto\")`. Keep the downstream AuraFlow, SLG and MOSS acceleration nodes. Do not chain the two LoRA paths.\n\nThe v2.0 benchmark of 7.41 s used RTX 5080, 896×1600, a style LoRA at 0.85 and `tcfg_15_reuse20` (20 NFE), not this canvas's default 24 NFE.\n\nRepo: https://github.com/lepetitprince716-prog/comfyui-blackwell-accel"
       },
       "color": "#233",
       "bgcolor": "#345"
@@ -1297,7 +1297,7 @@
   "groups": [
     {
       "id": 1,
-      "title": "Optional RTX 50-Series Drop-In (BlackwellPhaseOne)",
+      "title": "Alternative RTX 50-Series LoRA Path (BlackwellPhaseOne)",
       "bounding": [
         20,
         500,

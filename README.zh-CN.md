@@ -105,10 +105,10 @@ UNETLoader -> (LoraLoaderModelOnly) -> ModelSamplingAuraFlow -> MOSS-Image Accel
 | Base CFG 复用 + 重启 AB2（5× 极速） | [JSON](workflows/moss_base_ab2_20nfe.json) | [JSON](workflows/moss_base_ab2_20nfe.api.json) | `tcfg_15_reuse20`，15 步 / 20 NFE（约 5.0×） |
 | 全家桶：量化 LoRA + 重启 AB2 | [JSON](workflows/moss_base_quant_lora_ab2_24nfe.json) | — | `MOSSRowW8A16CLIPLoader` + `MOSSQuantLoRADelivery` + `tcfg_15`（24 NFE） |
 
-> **叠加 [`comfyui-blackwell-accel`](https://github.com/lepetitprince716-prog/comfyui-blackwell-accel)（RTX 50 系比特级精确 `1.75×–2.31×`）：**
-> 在 Blackwell 显卡（RTX 5070 / 5080 / 5090）上，本套零训练降前向预设可直接与 `comfyui-blackwell-accel` 的 Triton 融合算子（`BlackwellPhaseOne`）叠加。
-> 将 `BlackwellPhaseOne` 串联在 `MOSSQuantLoRADelivery`（或 `UNETLoader`）之后、`ModelSamplingAuraFlow` / `MOSSImageAccelerate` 之前的 `MODEL` 线上即可乘算提速，算子精度比特级一致。
-> 接线位置可直接参考 `workflows/moss_base_quant_lora_ab2_24nfe.json` 中的可选分组说明。
+> **MOSS-Image-Base INT8 挂载 LoRA：两条加载路径二选一。**
+> - **通用 / 不用 Triton：** `MOSSQuantLoRADelivery`（`reference_fp32`）→ `ModelSamplingAuraFlow` → SLG → `MOSSImageAccelerate`。全家桶 24 NFE 画布默认用这条路径。
+> - **RTX 50 系 + [Blackwell Triton](https://github.com/lepetitprince716-prog/comfyui-blackwell-accel)：** 将 `MOSSQuantLoRADelivery` 换成 ComfyUI 内置的 `LoraLoaderBypassModelOnly` → `BlackwellPhaseOne`（`bypass=True`、`moss_situ=True`、`epilogue_mode="auto"`）。保留下游流采样和引导节点。不要串联两条 LoRA 路径。
+> - [v2.0 发布实测](https://civitai.com/models/3072907?modelVersionId=3500854)的 **7.41 秒**对应 RTX 5080、**896×1600**、风格 LoRA 强度 **0.85** 和 `tcfg_15_reuse20`（**20 NFE**），不适用于默认的 24 NFE 画布。
 
 > **从 OPD v1（`#3063613`）升级 / 社区融合模（`reahoshi`、`kromoss`）/ `896×1600` 兼容说明：**
 > OPD v1（`moss_opd_fast12_v1.safetensors`）仅针对 `MOSS-Image-SFT` 的 `CFG 1.0` 蒸馏，用于 `MOSS-Image-Base`、社区融合底模（`reahoshi`、`kromoss`）或 `896×1600` 竖长画幅时容易崩图。

@@ -55,10 +55,10 @@ Use the canvas JSONs in the editor and the `.api.json` files with the prompt API
 | Base CFG reuse with restarted AB2 (5× eager) | [JSON](workflows/moss_base_ab2_20nfe.json) | [JSON](workflows/moss_base_ab2_20nfe.api.json) | `tcfg_15_reuse20`, 15 steps / 20 NFE (~5.0×) |
 | All-in-one Quant LoRA + restarted AB2 | [JSON](workflows/moss_base_quant_lora_ab2_24nfe.json) | — | `MOSSRowW8A16CLIPLoader` + `MOSSQuantLoRADelivery` + `tcfg_15` (24 NFE) |
 
-> **Stacking with [`comfyui-blackwell-accel`](https://github.com/lepetitprince716-prog/comfyui-blackwell-accel) (RTX 50-series bit-exact `1.75×–2.31×`):**
-> On Blackwell GPUs (RTX 5070 / 5080 / 5090), these zero-training forward-count presets stack directly with `comfyui-blackwell-accel`'s Triton fused kernels (`BlackwellPhaseOne`).
-> Drop `BlackwellPhaseOne` onto the `MODEL` wire after `MOSSQuantLoRADelivery` (or `UNETLoader`) and before `ModelSamplingAuraFlow` / `MOSSImageAccelerate` for multiplicative speedup with bit-exact kernel fidelity.
-> See the optional drop-in note inside `workflows/moss_base_quant_lora_ab2_24nfe.json`.
+> **MOSS-Image-Base INT8 with an active LoRA: choose one loading path.**
+> - **Portable / no Triton:** `MOSSQuantLoRADelivery` (`reference_fp32`) → `ModelSamplingAuraFlow` → SLG → `MOSSImageAccelerate`. The all-in-one 24-NFE canvas ships with this path.
+> - **RTX 50 series with [Blackwell Triton](https://github.com/lepetitprince716-prog/comfyui-blackwell-accel):** replace `MOSSQuantLoRADelivery` with ComfyUI's `LoraLoaderBypassModelOnly` → `BlackwellPhaseOne` (`bypass=True`, `moss_situ=True`, `epilogue_mode="auto"`). Keep the downstream flow and guidance nodes. Do not chain the two LoRA paths.
+> - The [v2.0 release benchmark](https://civitai.com/models/3072907?modelVersionId=3500854) reported **7.41 s** on an RTX 5080 at **896×1600** with a style LoRA at **0.85** and `tcfg_15_reuse20` (**20 NFE**). That timing does not apply to the default 24-NFE canvas.
 
 > **Upgrading from OPD v1 (`#3063613`) / Community Merges (`reahoshi`, `kromoss`) / `896×1600`:**
 > OPD v1 (`moss_opd_fast12_v1.safetensors`) is calibrated strictly for `MOSS-Image-SFT` at `CFG 1.0` and can collapse on `MOSS-Image-Base`, community merges (`reahoshi`, `kromoss`), or tall aspect ratios such as `896×1600`.
