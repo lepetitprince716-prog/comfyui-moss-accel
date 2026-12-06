@@ -623,6 +623,36 @@ class Ab220NfeWorkflowTest(unittest.TestCase):
         self.assertEqual(plan.forward_count(scheduled), 20)
 
 
+class Ab219NfeWorkflowTest(unittest.TestCase):
+    """The 19-NFE (~5.3x eager) front-anchored CFG-reuse Base workflow."""
+
+    name = "moss_base_ab2_19nfe.api.json"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.workflow = json.loads((WORKFLOW_DIR / cls.name).read_text(encoding="utf-8"))
+
+    def test_accelerate_uses_tcfg_15_reuse19_in_v_space(self):
+        self.assertEqual(source_of(self.workflow, "MOSSImageAccelerate", "model", self.name),
+                         "SkipLayerGuidanceDiTSimple")
+        self.assertEqual(source_of(self.workflow, "CFGGuider", "model", self.name), "MOSSImageAccelerate")
+        _, accelerate = single_node(self.workflow, "MOSSImageAccelerate", self.name)
+        self.assertEqual(accelerate["inputs"]["preset"], "tcfg_15_reuse19")
+        self.assertNotIn("warmup", accelerate["inputs"])
+
+    def test_tcfg_15_reuse19_plans_exact_19_forwards(self):
+        settings = plan.PRESETS["tcfg_15_reuse19"]
+        _, scheduler = single_node(self.workflow, "MOSSPinnedTCFGScheduler", self.name)
+        _, sampler = single_node(self.workflow, "MOSSRestartedAB2Sampler", self.name)
+        steps = scheduler["inputs"]["steps"]
+        self.assertEqual(steps, 15)
+        self.assertAlmostEqual(sampler["inputs"]["cfg_cutoff_sigma"], scheduler["inputs"]["cutoff_sigma"], places=9)
+        self.assertAlmostEqual(sampler["inputs"]["ratio_cap"], 0.50, places=6)
+        scheduled = plan.plan_steps(steps, settings)
+        self.assertEqual("".join(a.value for a in scheduled), "FFCFCCFCCNNNNNN")
+        self.assertEqual(plan.forward_count(scheduled), 19)
+
+
 class CanvasWorkflowFilesTest(unittest.TestCase):
     """Verify all bundled ComfyUI Canvas UI (*.json, excluding *.api.json) workflows."""
 
