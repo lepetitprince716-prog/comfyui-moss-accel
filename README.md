@@ -53,6 +53,7 @@ Use the canvas JSONs in the editor and the `.api.json` files with the prompt API
 | Base truncated CFG (safest LoRA / merge margin) | [JSON](workflows/moss_base_tcfg20.json) | [JSON](workflows/moss_base_tcfg20.api.json) | `tcfg_20`, 20 steps / 33 NFE (~3.0×) |
 | Base restarted AB2 (4× sweet spot) | [JSON](workflows/moss_base_ab2_24nfe.json) | [JSON](workflows/moss_base_ab2_24nfe.api.json) | `tcfg_15`, 15 steps / 24 NFE (~4.0×) |
 | Base CFG reuse with restarted AB2 (5× eager) | [JSON](workflows/moss_base_ab2_20nfe.json) | [JSON](workflows/moss_base_ab2_20nfe.api.json) | `tcfg_15_reuse20`, 15 steps / 20 NFE (~5.0×) |
+| Base CFG reuse with restarted AB2 (5.3× eager) | — | [JSON](workflows/moss_base_ab2_19nfe.api.json) | `tcfg_15_reuse19`, 15 steps / 19 NFE (~5.3×) |
 | All-in-one Quant LoRA + restarted AB2 | [JSON](workflows/moss_base_quant_lora_ab2_24nfe.json) | — | `MOSSRowW8A16CLIPLoader` + `MOSSQuantLoRADelivery` + `tcfg_15` (24 NFE) |
 
 > **MOSS-Image-Base INT8 with an active LoRA: choose one loading path.**
