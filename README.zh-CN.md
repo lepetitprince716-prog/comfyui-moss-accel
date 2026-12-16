@@ -105,6 +105,10 @@ UNETLoader -> (LoraLoaderModelOnly) -> ModelSamplingAuraFlow -> MOSS-Image Accel
 | Base CFG 复用 + 重启 AB2（5× 极速） | [JSON](workflows/moss_base_ab2_20nfe.json) | [JSON](workflows/moss_base_ab2_20nfe.api.json) | `tcfg_15_reuse20`，15 步 / 20 NFE（约 5.0×） |
 | Base CFG 复用 + 重启 AB2（5.3× 极速） | — | [JSON](workflows/moss_base_ab2_19nfe.api.json) | `tcfg_15_reuse19`，15 步 / 19 NFE（约 5.3×） |
 | 全家桶：量化 LoRA + 重启 AB2 | [JSON](workflows/moss_base_quant_lora_ab2_24nfe.json) | — | `MOSSRowW8A16CLIPLoader` + `MOSSQuantLoRADelivery` + `tcfg_15`（24 NFE） |
+| Base Turbo v1 独立底模（10 NFE） | [JSON](workflows/moss_base_turbo_10nfe.json) | [JSON](workflows/moss_base_turbo_10nfe.api.json) | 10 步 / 10 NFE（`BasicGuider`、`euler` + `MOSSTailDenseScheduler(tail_power=1.4)`，独立 INT8/BF16 底模，可叠原生风格 LoRA） |
+| Base Turbo v1 加速 LoRA（10 NFE） | [JSON](workflows/moss_base_turbo_lora_10nfe.json) | [JSON](workflows/moss_base_turbo_lora_10nfe.api.json) | 10 步 / 10 NFE（`BasicGuider`、`MOSSTailDenseScheduler(tail_power=1.4)`，经 `MOSSQuantLoRADelivery` `speed` 槽加载，可叠原生风格 LoRA） |
+
+`workflows/moss_base_turbo_10nfe.json`（UI）与 `workflows/moss_base_turbo_10nfe.api.json`（API）用于独立蒸馏版 **MOSS-Image-Base Turbo v1** 底模（`moss_base_turbo_v1_int8_convrot.safetensors` 或 `moss_base_turbo_v1_bf16_stochastic.safetensors`）：`1024 × 1024`、10 步（草图可用 `8` 步）、`BasicGuider`（单正向编码，免空负向提示词）、`euler` + `MOSSTailDenseScheduler(steps=10, shift=5.0, tail_power=1.4)`（设 `tail_power=1.0` 可对比旧版 `simple`）、`shift 5.0`，无需 SLG 或负向引导（全程仅 `10 NFE`），并直接兼容现有 MOSS-Image-Base 风格 LoRA（INT8 走 `MOSSQuantLoRADelivery` `packed_bf16`，BF16 可直接用原生 `LoraLoaderModelOnly`）。`1024 × 1024` 实测端到端耗时：**RTX 5080（16 GB）** 独立 INT8 裸图 10 步 `2.07 s`（8 步 `1.91 s`）、叠风格 LoRA `5.18 s`，挂载 `moss_base_turbo_v1_split_qkv.safetensors`（`workflows/moss_base_turbo_lora_10nfe.json`）裸图 `6.48 s` / 叠风格 LoRA `6.64 s`；**RTX 4060 Ti（16 GB）** 独立 INT8 裸图 10 步 `5.29 s`（对比原版 50 步 INT8 `48.89 s`），独立 BF16 裸图 `16.46 s` / 叠风格 LoRA `16.79 s`。
 
 > **MOSS-Image-Base INT8 挂载 LoRA：两条加载路径二选一。**
 > - **通用 / 不用 Triton：** `MOSSQuantLoRADelivery`（`reference_fp32`）→ `ModelSamplingAuraFlow` → SLG → `MOSSImageAccelerate`。全家桶 24 NFE 画布默认用这条路径。
@@ -189,31 +193,31 @@ RTX 5080 + ComfyUI 0.46.0，MOSS-Image `int8` ConvRot，`er_sde` / `simple`，CF
 
 ### MOSS-Image-Base 3× / 4× 零训练实测
 
-两个档位都是标定，不是蒸馏：不加 LoRA、不缓存老师状态、无需新权重。`tcfg_20` 在 20 步排程上前 13 步跑完整 CFG、后 7 步只算正向且不带引导；`tcfg_15` 在 15 步排程上前 9 步跑完整 CFG、后 6 步无引导，切点钉在 `sigma 0.701`，尾段由 `MOSSRestartedAB2Sampler` 承担。两者均对比 50 步金标 `t_base50`（100 NFE），模型为 `MOSS-Image-Base`（`euler`，CFG 3.0，SLG 22，shift 5，BF16 H100）。
+两个档位都是标定，不是蒸馏：不加 LoRA、不缓存老师状态、无需新权重。`tcfg_20` 在 20 步排程上前 13 步跑完整 CFG、后 7 步只算正向且不带引导；`tcfg_15` 在 15 步排程上前 9 步跑完整 CFG、后 6 步无引导，切点钉在 `sigma 0.701`，尾段由 `MOSSRestartedAB2Sampler` 承担。两者均对比 50 步原生基线（100 NFE），模型为 `MOSS-Image-Base`（`euler`，CFG 3.0，SLG 22，shift 5，BF16 H100）。
 
-`fq_anat24` 48 格 `1024 × 1024`（动画、厚涂油画、水粉、35 mm 胶片、水彩、高难手脚）：
+48 组 `1024 × 1024` 多画风与高难手脚测试样本（动画、厚涂油画、水粉、35 mm 胶片、水彩、高难手脚）：
 
-| 方案 | NFE | 耗时 | 提速 | 对金标 r | normLap | 饱和度 | 对比度 | r_s0_s1 |
+| 方案 | NFE | 耗时 | 提速 | 相对基线相似度 | 锐度变化 | 饱和度 | 对比度 | 跨种子相关性 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `t_base50`（金标） | 100 | 15.82 s | 1.0× | — | — | — | — | 0.2192 |
+| 50 步原生基线 | 100 | 15.82 s | 1.0× | — | — | — | — | 0.2192 |
 | `tcfg_20` | 33 | — | 约 3.0× | 0.8836 | +4.14 % | +6.21 % | -4.96 % | 0.2459 |
-| `ab2_restart_24` | 24 | 3.98 s | 约 4.0× | 0.8604 | +9.65 % | +0.92 % | +1.48 % | 0.2092 |
+| `tcfg_15` + 重启 AB2 | 24 | 3.98 s | 约 4.0× | 0.8604 | +9.65 % | +0.92 % | +1.48 % | 0.2092 |
 | `tcfg_15_reuse20`（`[0,1,3,5,8]`） | **20** | **3.36 s** | **约 4.7×** | **0.8333** | **+11.55 %** | **+7.25 %** | **+2.70 %** | **0.2454** |
-| `euler_24`（同节点，不用 AB2） | 24 | 4.01 s | — | 0.8292 | — | — | -8.41 % | 0.2728 |
+| `tcfg_15` + Euler（同排程，不用 AB2） | 24 | 4.01 s | — | 0.8292 | — | — | -8.41 % | 0.2728 |
 
-`832 × 1248` 竖构图场景 12 格（叠加风格 LoRA）：
+`832 × 1248` 竖构图场景 12 组样本（叠加风格 LoRA）：
 
-| 方案 | NFE | 耗时 | 提速 | 对金标 r | 缺陷 |
+| 方案 | NFE | 耗时 | 提速 | 相对基线相似度 | 缺陷 |
 |---|---:|---:|---:|---:|---|
-| `t_base50` | 100 | 21.56 s | 1.0× | — | 0/12 |
+| 50 步原生基线 | 100 | 21.56 s | 1.0× | — | 0/12 |
 | `tcfg_20` | 33 | 7.41 s | 2.91× | 0.9482 | 0/12 |
-| `ab2_cap05_24` | 24 | 5.50 s | 3.92× | 0.9011 | 0/8（裸模型与 retro90s OVA LoRA） |
-| `tcfg_15_reuse20` | **20** | **4.75 s**（常规）/ **1.89 s**（BF16 `torch.compile`） | **4.54×** / **11.4×** | **0.8642**（对 24 NFE `0.931`） | **0/8**（裸模型与 retro90s OVA LoRA；总 11/12 干净） |
-| `tcfg_15_reuse19` | **19** | **4.48 s**（常规） | **4.81×** | **0.8618**（对 24 NFE `0.928`） | **0/8**（裸模型与 retro90s OVA LoRA；总 11/12 干净） |
+| `tcfg_15` + 重启 AB2（`ratio_cap=0.50`） | 24 | 5.50 s | 3.92× | 0.9011 | 0/8（裸模型与 90s OVA 风格 LoRA） |
+| `tcfg_15_reuse20` | **20** | **4.75 s**（常规）/ **1.89 s**（BF16 `torch.compile`） | **4.54×** / **11.4×** | **0.8642**（对 24 NFE `0.931`） | **0/8**（裸模型与 90s OVA 风格 LoRA；总 11/12 干净） |
+| `tcfg_15_reuse19` | **19** | **4.48 s**（常规） | **4.81×** | **0.8618**（对 24 NFE `0.928`） | **0/8**（裸模型与 90s OVA 风格 LoRA；总 11/12 干净） |
 
-`ab2_cap05_24` 为 `MOSSRestartedAB2Sampler(ratio_cap 0.50)` 配钉住的 15 步网格；`tcfg_15_reuse20` 在 `[0, 1, 3, 5, 8]` 步跑完整 CFG（保留第 `1` 步锁构图，跳过第 `1` 步会让 `normLap` 飙至 `+44.6%`）、在 `[2, 4, 6, 7]` 步复用速度空间引导差，尾段走 6 步无引导重启 AB2。叠加纯 BF16 `torch.compile(mode="default", dynamic=True)` 可额外白嫖 **1.78×** 单步提速（`90.3 ms/NFE`，对原生 `r = 0.984–0.990`），将 `832 × 1248` 压到 **`2.21 s`**（24 NFE）与 **`1.89 s`**（20 NFE）。在高调厚涂类强风格 LoRA 下，24 NFE 与 20 NFE 同为 4 张里 1 张道具扭转；强风格 LoRA 下以稳健为先时请切回 `tcfg_20`。另有 `1024 × 1024` 近景手脚审计 12 格：四个方案共 24/24 张五指手势干净；`ab2_cap05_24` 将近景 `lap512` 过冲从 `+17.55%` 降至 `+5.75%`，实际耗时 `4.32 s` 对 `16.61 s`，提速 `3.84×`。
+24 NFE 方案为 `MOSSRestartedAB2Sampler(ratio_cap=0.50)` 配钉住的 15 步网格；`tcfg_15_reuse20` 在 `[0, 1, 3, 5, 8]` 步跑完整 CFG（保留第 `1` 步锁构图，跳过第 `1` 步会让归一化拉普拉斯锐度飙至 `+44.6%`）、在 `[2, 4, 6, 7]` 步复用速度空间引导差，尾段走 6 步无引导重启 AB2。叠加纯 BF16 `torch.compile(mode="default", dynamic=True)` 可额外获得 **1.78×** 单步提速（`90.3 ms/NFE`，对原生相似度 `0.984–0.990`），将 `832 × 1248` 压到 **`2.21 s`**（24 NFE）与 **`1.89 s`**（20 NFE）。在高调厚涂类强风格 LoRA 下，24 NFE 与 20 NFE 同为 4 张里 1 张道具扭转；强风格 LoRA 下以稳健为先时请切回 `tcfg_20`。另有 `1024 × 1024` 12 组近景手脚测试：四个方案共 24/24 张五指手势干净；`tcfg_15` + 重启 AB2（`ratio_cap=0.50`）将 512 px 裁剪锐度过冲从 `+17.55%` 降至 `+5.75%`，实际耗时 `4.32 s` 对 `16.61 s`，提速 `3.84×`。
 
-与同一底模上的其他方案相比：Apache-2.0 且零训练，不需要在显存里保留隐藏状态缓存（Spectrum 为 GPL-3.0，靠缓存隐藏状态拿到 2–2.5×）；也没有模式塌缩与照片化（Base 上的 SFT DMD LoRA：`r=0.515`，`normLap=-60.8%`，`r_s0_s1=0.506`）。对应工作流为 `workflows/moss_base_tcfg20.api.json`、`workflows/moss_base_ab2_24nfe.api.json` 与 `workflows/moss_base_ab2_20nfe.api.json`。
+与同一底模上的其他方案相比：Apache-2.0 且零训练，不需要在显存里保留隐藏状态缓存（Spectrum 为 GPL-3.0，靠缓存隐藏状态拿到 2–2.5×）；也没有模式塌缩与照片化（Base 上的 SFT DMD LoRA 相对基线相似度降至 `0.515`，锐度下降 `60.8%`，跨种子相关性升至 `0.506`）。对应工作流为 `workflows/moss_base_tcfg20.api.json`、`workflows/moss_base_ab2_24nfe.api.json` 与 `workflows/moss_base_ab2_20nfe.api.json`。
 
 ## 局部去噪与等效步数密度
 

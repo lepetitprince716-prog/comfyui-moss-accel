@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .plan import pinned_tcfg_sigmas
+from .plan import nested_aligned_sigmas, pinned_tcfg_sigmas, tail_dense_sigmas
 
 
 def step_restarted_ab2(
@@ -94,4 +94,32 @@ def make_pinned_tcfg_sigmas_tensor(
         shift=shift,
         timesteps=timesteps,
     )
+    return torch.tensor(values, dtype=torch.float32)
+
+
+def make_tail_dense_sigmas_tensor(
+    steps: int = 10,
+    shift: float = 5.0,
+    tail_power: float = 1.4,
+    timesteps: int = 1000,
+    mode: str = "tail_dense",
+):
+    import torch
+
+    if mode == "tail_dense":
+        values = tail_dense_sigmas(
+            steps=steps,
+            shift=shift,
+            tail_power=tail_power,
+            timesteps=timesteps,
+        )
+    elif mode == "nested_aligned":
+        values = nested_aligned_sigmas(
+            steps=steps,
+            shift=shift,
+            tail_power=tail_power,
+            timesteps=timesteps,
+        )
+    else:
+        raise ValueError(f"unknown tail-dense schedule mode: {mode!r}")
     return torch.tensor(values, dtype=torch.float32)

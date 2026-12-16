@@ -133,6 +133,46 @@ class SlimTETest(unittest.TestCase):
         # Sibling meta Linear must stay strictly on meta (never materialized onto CPU RAM).
         self.assertTrue(blk.proj.weight.is_meta)
 
+    def test_row_w8a16_linear_and_embedding_handle_cpu_offloaded_weights_with_accel_inputs(self):
+        accel_dev = (
+            torch.device("cuda")
+            if torch.cuda.is_available()
+            else (torch.device("mps") if torch.backends.mps.is_available() else None)
+        )
+        gen = torch.Generator().manual_seed(19)
+        qw = torch.randint(-127, 128, (12, 20), dtype=torch.int8, generator=gen)
+        sc = (torch.rand((12, 1), generator=gen) * 0.05).to(torch.bfloat16)
+        bias = torch.randn((12,), generator=gen).to(torch.bfloat16)
+        x_cpu = torch.randn((2, 4, 20), generator=gen).to(torch.bfloat16)
+
+        mod = slim_te.RowW8A16Linear(qw, sc, bias=bias)
+        want_lin = F.linear(x_cpu, qw.to(torch.bfloat16) * sc, bias)
+
+        emb_qw = torch.randint(-127, 128, (32, 16), dtype=torch.int8, generator=gen)
+        emb_sc = (torch.rand((32, 1), generator=gen) * 0.05).to(torch.bfloat16)
+        idx_cpu = torch.tensor([[1, 7, 15, 29]], dtype=torch.long)
+        emb = slim_te.RowW8A16Embedding(emb_qw, emb_sc)
+        want_emb = F.embedding(idx_cpu, emb_qw.to(torch.bfloat16) * emb_sc)
+
+        if accel_dev is not None:
+            got_lin = mod(x_cpu.to(accel_dev))
+            self.assertEqual(got_lin.device.type, accel_dev.type)
+            self.assertEqual(mod.qweight.device.type, "cpu")
+            torch.testing.assert_close(got_lin.cpu(), want_lin, rtol=1e-3, atol=1e-3)
+
+            got_emb = emb(idx_cpu.to(accel_dev), out_dtype=torch.bfloat16)
+            self.assertEqual(got_emb.device.type, accel_dev.type)
+            self.assertEqual(emb.qweight.device.type, "cpu")
+            torch.testing.assert_close(got_emb.cpu(), want_emb, rtol=1e-4, atol=1e-4)
+        else:
+            # CPU-only runner fallback: verify forward remains clean and device-preserving.
+            got_lin = mod(x_cpu)
+            self.assertEqual(got_lin.device.type, "cpu")
+            torch.testing.assert_close(got_lin, want_lin, rtol=1e-4, atol=1e-4)
+            got_emb = emb(idx_cpu, out_dtype=torch.bfloat16)
+            self.assertEqual(got_emb.device.type, "cpu")
+            torch.testing.assert_close(got_emb, want_emb, rtol=1e-4, atol=1e-4)
+
 
 if __name__ == "__main__":
     unittest.main()

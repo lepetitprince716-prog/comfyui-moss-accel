@@ -631,5 +631,81 @@ class PinnedSigmasTest(unittest.TestCase):
             plan.pinned_tcfg_sigmas(15, 9, 1.0, 5.0)
 
 
+class TailDenseSigmasTest(unittest.TestCase):
+    def test_default_10_step_tail_dense_matches_reference(self):
+        s = plan.tail_dense_sigmas(10, 5.0, 1.4)
+        self.assertEqual(len(s), 11)
+        self.assertAlmostEqual(s[0], 1.0, places=9)
+        self.assertAlmostEqual(s[-2], 0.1724137931, places=6)
+        self.assertEqual(s[-1], 0.0)
+        for a, b in zip(s, s[1:]):
+            self.assertGreater(a, b)
+
+    def test_8_and_12_step_tail_dense_are_strictly_decreasing(self):
+        s8 = plan.tail_dense_sigmas(8, 5.0, 1.4)
+        self.assertEqual(len(s8), 9)
+        self.assertAlmostEqual(s8[0], 1.0, places=9)
+        self.assertAlmostEqual(s8[-2], 0.2220394737, places=6)
+        self.assertEqual(s8[-1], 0.0)
+        for a, b in zip(s8, s8[1:]):
+            self.assertGreater(a, b)
+
+        s12 = plan.tail_dense_sigmas(12, 5.0, 1.4)
+        self.assertEqual(len(s12), 13)
+        self.assertAlmostEqual(s12[0], 1.0, places=9)
+        self.assertEqual(s12[-1], 0.0)
+        for a, b in zip(s12, s12[1:]):
+            self.assertGreater(a, b)
+
+    def test_tail_power_1_matches_simple_auraflow_schedule(self):
+        s = plan.tail_dense_sigmas(10, 5.0, 1.0)
+        self.assertEqual(len(s), 11)
+        self.assertAlmostEqual(s[0], 1.0, places=9)
+        self.assertAlmostEqual(s[-2], 5.0 * 0.1 / (1.0 + 4.0 * 0.1), places=9)
+        self.assertEqual(s[-1], 0.0)
+        for a, b in zip(s, s[1:]):
+            self.assertGreater(a, b)
+
+    def test_single_step_and_invalid_parameters(self):
+        self.assertEqual(plan.tail_dense_sigmas(1, 5.0, 1.4), (1.0, 0.0))
+        self.assertEqual(plan.tail_dense_sigmas(1, 5.0, 1.0), (1.0, 0.0))
+        for bad in (
+            dict(steps=0),
+            dict(steps=-3),
+            dict(steps=True),
+            dict(steps=1001, timesteps=1000),
+            dict(shift=0.0),
+            dict(shift=-1.0),
+            dict(shift=float("nan")),
+            dict(shift=float("inf")),
+            dict(tail_power=0.99),
+            dict(tail_power=0.0),
+            dict(tail_power=float("nan")),
+            dict(tail_power=float("inf")),
+            dict(timesteps=1),
+        ):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    plan.tail_dense_sigmas(**bad)
+
+    def test_nested_aligned_sigmas_anchors_4_6_8_to_10_step_grid(self):
+        ref10 = plan.tail_dense_sigmas(10, 5.0, 1.4)
+        self.assertEqual(plan.nested_aligned_sigmas(10, 5.0, 1.4), ref10)
+        for steps, idxs in (
+            (4, (0, 3, 6, 9, 10)),
+            (6, (0, 1, 3, 5, 7, 9, 10)),
+            (8, (0, 1, 2, 4, 5, 7, 8, 9, 10)),
+        ):
+            with self.subTest(steps=steps):
+                s = plan.nested_aligned_sigmas(steps, 5.0, 1.4)
+                self.assertEqual(s, tuple(ref10[i] for i in idxs))
+                self.assertAlmostEqual(s[0], 1.0, places=9)
+                self.assertAlmostEqual(s[-2], 0.1724137931, places=6)
+                self.assertEqual(s[-1], 0.0)
+        self.assertEqual(plan.nested_aligned_sigmas(12, 5.0, 1.4), plan.tail_dense_sigmas(12, 5.0, 1.4))
+        with self.assertRaises(ValueError):
+            plan.nested_aligned_sigmas(0)
+
+
 if __name__ == "__main__":
     unittest.main()

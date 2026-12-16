@@ -133,9 +133,11 @@ class MOSSQuantLoRADelivery(io.ComfyNode):
                 "or requantizing base weights. Text-encoder keys are ignored. A slot at zero strength does nothing."
             ),
             inputs=inputs + [io.Combo.Input(
-                "mode", options=["reference_fp32", "packed_bf16"], optional=True, default="reference_fp32",
-                tooltip="reference_fp32: FP32 residuals and accumulation. packed_bf16: packs ranks for BF16 matmuls, "
-                        "with FP32 accumulation and some BF16 rounding.",
+                "mode", options=["reference_fp32", "packed_bf16", "packed_bf16_addmm"], optional=True,
+                default="reference_fp32",
+                tooltip="reference_fp32: FP32 residuals and accumulation. packed_bf16: packs ranks for BF16 matmuls "
+                        "with disjoint BF16 in-place accumulation (FP32 fallback on overlap/non-BF16). "
+                        "packed_bf16_addmm: fuses up-projection and accumulation via BF16 addmm_.",
             )],
             outputs=[io.Model.Output()],
         )
@@ -207,12 +209,46 @@ class MOSSPinnedTCFGScheduler(io.ComfyNode):
         )
 
 
+class MOSSTailDenseScheduler(io.ComfyNode):
+    @classmethod
+    def define_schema(cls) -> io.Schema:
+        return io.Schema(
+            node_id="MOSSTailDenseScheduler",
+            display_name="MOSS Tail-Dense Scheduler",
+            category="sampling/custom_sampling/sigmas",
+            description=(
+                "Builds a tail-dense AuraFlow shifted discrete sigma schedule for MOSS-Image-Base Turbo "
+                "(default 10 steps, shift 5.0, tail_power 1.4). Warps time toward zero to refine low-noise "
+                "high-frequency detail without extra DiT forwards; set tail_power=1.0 to match ComfyUI's simple schedule."
+            ),
+            inputs=[
+                io.Int.Input("steps", default=10, min=1, max=100, step=1),
+                io.Float.Input("shift", default=5.0, min=0.5, max=20.0, step=0.1),
+                io.Float.Input("tail_power", default=1.4, min=1.0, max=4.0, step=0.05),
+                io.Combo.Input(
+                    "mode", options=["tail_dense", "nested_aligned"], optional=True, default="tail_dense",
+                    tooltip="tail_dense: direct power-warped schedule. nested_aligned: subsamples the 10-step "
+                            "tail-dense grid at 4/6/8 steps to anchor the terminal sigma at 0.1724.",
+                ),
+            ],
+            outputs=[io.Sigmas.Output()],
+        )
+
+    @classmethod
+    def execute(cls, steps: int = 10, shift: float = 5.0, tail_power: float = 1.4,
+                mode: str = "tail_dense") -> io.NodeOutput:
+        return io.NodeOutput(
+            ab2.make_tail_dense_sigmas_tensor(steps=steps, shift=shift, tail_power=tail_power, mode=mode)
+        )
+
+
 class MOSSImageAccelerateExtension(ComfyExtension):
     async def get_node_list(self) -> list[type[io.ComfyNode]]:
         return [
             MOSSImageAccelerate,
             MOSSRestartedAB2Sampler,
             MOSSPinnedTCFGScheduler,
+            MOSSTailDenseScheduler,
             MOSSRowW8A16CLIPLoader,
             MOSSSlimCLIPLoader,
             MOSSQuantLoRADelivery,

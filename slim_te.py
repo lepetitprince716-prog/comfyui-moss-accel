@@ -118,9 +118,19 @@ class RowW8A16Linear(nn.Module):
             self.register_parameter("bias", None)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        dev = x.device
         dt = x.dtype
-        w = self.qweight.to(dtype=dt) * self.scale.to(dtype=dt)
-        b = self.bias.to(dtype=dt) if self.bias is not None else None
+        # Transfer 1-byte INT8 weights to x.device before dequant when ComfyUI partially offloads layers to CPU.
+        qw = self.qweight if self.qweight.device == dev else self.qweight.to(device=dev)
+        sc = self.scale if self.scale.device == dev else self.scale.to(device=dev)
+        w = qw.to(dtype=dt) * sc.to(dtype=dt)
+        b = None
+        if self.bias is not None:
+            b = (
+                self.bias
+                if (self.bias.device == dev and self.bias.dtype == dt)
+                else self.bias.to(device=dev, dtype=dt)
+            )
         return F.linear(x, w, b)
 
 
@@ -133,9 +143,14 @@ class RowW8A16Embedding(nn.Module):
         self.scale = nn.Parameter(scale, requires_grad=False)
 
     def forward(self, idx: torch.Tensor, out_dtype: torch.dtype = torch.bfloat16) -> torch.Tensor:
-        qw = F.embedding(idx, self.qweight)
-        sc = F.embedding(idx, self.scale)
-        return qw.to(dtype=out_dtype) * sc.to(dtype=out_dtype)
+        out_dev = idx.device
+        w_dev = self.qweight.device
+        idx_lookup = idx if idx.device == w_dev else idx.to(device=w_dev)
+        qw = F.embedding(idx_lookup, self.qweight)
+        sc_table = self.scale if self.scale.device == w_dev else self.scale.to(device=w_dev)
+        sc = F.embedding(idx_lookup, sc_table)
+        out = qw.to(dtype=out_dtype) * sc.to(dtype=out_dtype)
+        return out if w_dev == out_dev else out.to(device=out_dev)
 
 
 def _assign_leaf_tensor(root_mod: nn.Module, rel_key: str, tensor: torch.Tensor) -> None:

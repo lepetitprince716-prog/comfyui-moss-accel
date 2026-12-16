@@ -132,7 +132,7 @@ PRESETS: dict[str, Settings | None] = {
     ),
     # Truncated-CFG 20-step Base schedule calibrated on MOSS-Image-Base (euler/simple, CFG 3.0, shift 5, SLG 22):
     # 13 full-CFG steps (sigma 1.0 -> 0.701) lock composition and anatomy, followed by 7 unguided positive-only steps
-    # (33/40 forwards at 20 steps, 3.0x faster than 50-step Base at r(T)=0.884 and normLap +4.1% across 48 cells).
+    # (33/40 forwards at 20 steps, ~3.0x faster than 50-step Base while staying close to baseline sharpness and structure).
     # Falls back to `fast` below 16 steps or on partial-denoise runs.
     "tcfg_20": Settings(
         warmup=0.65,
@@ -363,3 +363,72 @@ def pinned_tcfg_sigmas(
     sigmas = [shift_t(u) for u in (u_front + u_tail)]
     sigmas[guided_steps] = float(cutoff_sigma)
     return tuple(sigmas) + (0.0,)
+
+
+def tail_dense_sigmas(
+    steps: int = 10,
+    shift: float = 5.0,
+    tail_power: float = 1.4,
+    timesteps: int = 1000,
+) -> tuple[float, ...]:
+    """Warp time toward zero with ``tail_power`` and snap to AuraFlow's discrete sigma table.
+
+    Matches ComfyUI's ``ModelSamplingAuraFlow`` 1,000-step shifted table and ``simple``
+    strided indexing when ``tail_power == 1.0``. Returns ``steps + 1`` strictly decreasing
+    floats ending at ``0.0``.
+    """
+    if isinstance(steps, bool) or not isinstance(steps, int) or steps < 1:
+        raise ValueError(f"steps must be an int >= 1, got {steps!r}")
+    if not (math.isfinite(shift) and shift > 0.0):
+        raise ValueError(f"shift must be finite and > 0, got {shift}")
+    if not (math.isfinite(tail_power) and tail_power >= 1.0):
+        raise ValueError(f"tail_power must be finite and >= 1.0, got {tail_power}")
+    if isinstance(timesteps, bool) or not isinstance(timesteps, int) or timesteps < 2:
+        raise ValueError(f"timesteps must be an int >= 2, got {timesteps!r}")
+    if steps > timesteps:
+        raise ValueError(f"steps ({steps}) must be <= timesteps ({timesteps})")
+
+    shift_f = float(shift)
+    power_f = float(tail_power)
+    table = [
+        (shift_f * t) / (1.0 + (shift_f - 1.0) * t)
+        for t in ((i + 1) / float(timesteps) for i in range(timesteps))
+    ]
+    if power_f == 1.0:
+        stride = timesteps / float(steps)
+        indices = [timesteps - 1 - int(x * stride) for x in range(steps)]
+    else:
+        indices = []
+        prev = timesteps
+        for k in range(steps):
+            u = ((steps - k) / float(steps)) ** power_f
+            # Table index i represents unshifted time (i + 1) / timesteps.
+            idx = max(0, round(u * timesteps) - 1)
+            # Keep indices strictly decreasing while leaving enough lower entries for remaining steps.
+            idx = min(prev - 1, max(steps - k - 1, idx))
+            indices.append(idx)
+            prev = idx
+    return tuple(table[i] for i in indices) + (0.0,)
+
+
+_NESTED_ALIGNED_INDICES = {
+    4: (0, 3, 6, 9, 10),
+    6: (0, 1, 3, 5, 7, 9, 10),
+    8: (0, 1, 2, 4, 5, 7, 8, 9, 10),
+}
+
+
+def nested_aligned_sigmas(
+    steps: int = 6,
+    shift: float = 5.0,
+    tail_power: float = 1.4,
+    timesteps: int = 1000,
+) -> tuple[float, ...]:
+    """Nested sigma grid anchored to the 10-step tail-dense terminal sigma (0.172414 at shift=5, p=1.4)."""
+    if isinstance(steps, bool) or not isinstance(steps, int) or steps < 1:
+        raise ValueError(f"steps must be an int >= 1, got {steps!r}")
+    indices = _NESTED_ALIGNED_INDICES.get(steps)
+    if indices is not None and timesteps >= 10:
+        ref10 = tail_dense_sigmas(steps=10, shift=shift, tail_power=tail_power, timesteps=timesteps)
+        return tuple(ref10[i] for i in indices)
+    return tail_dense_sigmas(steps=steps, shift=shift, tail_power=tail_power, timesteps=timesteps)

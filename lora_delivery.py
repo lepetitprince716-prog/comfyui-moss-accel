@@ -134,31 +134,59 @@ class Residual:
         return self.wide(args[0], output).to(output.dtype)
 
 
+def _can_reuse_output(output, x):
+    return (
+        type(output) is torch.Tensor
+        and output.is_contiguous()
+        and output.untyped_storage().data_ptr() != x.untyped_storage().data_ptr()
+    )
+
+
+def _is_disjoint_slices(factors):
+    prev_end = -1
+    for start, b in factors:
+        if start < prev_end:
+            return False
+        prev_end = start + b.shape[0]
+    return True
+
+
 class PackedResidual(Residual):
     """Pack ranks into one BF16 down projection and one up projection per output slice."""
 
     def __init__(self, terms):
         super().__init__(terms)
         self.down = None
+        self._disjoint = False
 
     def clear(self):
         super().clear()
         self.down = None
+        self._disjoint = False
+
+    def _ensure_packed(self, device):
+        if device == self.device:
+            return
+        ordered = sorted(self.terms, key=lambda term: (term.start, term.b.shape[0]))
+        down = torch.cat([term.a.to(torch.bfloat16) for term in ordered], dim=0).contiguous()
+        by_slice = defaultdict(list)
+        for term in ordered:
+            by_slice[(term.start, term.b.shape[0])].append(term)
+        factors = [
+            (start, torch.cat([(t.b.to(torch.float32) * t.scale).bfloat16() for t in terms], dim=1).contiguous())
+            for (start, _), terms in by_slice.items()
+        ]
+        if device != down.device:
+            down = down.to(device)
+            factors = [(start, b.to(device)) for start, b in factors]
+        self.down, self.factors, self.device = down, factors, device
+        self._disjoint = _is_disjoint_slices(factors)
 
     def wide(self, x, base):
-        if x.device != self.device:
-            ordered = sorted(self.terms, key=lambda term: (term.start, term.b.shape[0]))
-            down = torch.cat([term.a.to(x.device, torch.bfloat16) for term in ordered], dim=0)
-            by_slice = defaultdict(list)
-            for term in ordered:
-                by_slice[(term.start, term.b.shape[0])].append(term)
-            factors = [
-                (start, torch.cat([(t.b.to(x.device, torch.float32) * t.scale).bfloat16() for t in terms], dim=1))
-                for (start, _), terms in by_slice.items()
-            ]
-            self.down, self.factors, self.device = down, factors, x.device
+        self._ensure_packed(x.device)
         with torch.autocast(device_type=x.device.type, enabled=False):
-            rank_input = F.linear(x.bfloat16(), self.down)
+            x_bf16 = x if x.dtype == torch.bfloat16 else x.bfloat16()
+            rank_input = F.linear(x_bf16, self.down)
             out = base.to(torch.float32, copy=True)
             rank_start = 0
             for start, b in self.factors:
@@ -166,6 +194,51 @@ class PackedResidual(Residual):
                 out.narrow(-1, start, b.shape[0]).add_(update)
                 rank_start += b.shape[1]
         return out
+
+    def __call__(self, _module, args, output):
+        x = args[0]
+        if (type(output) is torch.Tensor and output.dtype == torch.bfloat16
+                and not (torch.is_grad_enabled() and output.requires_grad)):
+            self._ensure_packed(x.device)
+            if self._disjoint:
+                dst = output if _can_reuse_output(output, x) else output.clone()
+                with torch.autocast(device_type=x.device.type, enabled=False):
+                    x_bf16 = x if x.dtype == torch.bfloat16 else x.bfloat16()
+                    rank_input = F.linear(x_bf16, self.down)
+                    rank_start = 0
+                    for start, b in self.factors:
+                        update = F.linear(rank_input.narrow(-1, rank_start, b.shape[1]), b)
+                        dst.narrow(-1, start, b.shape[0]).add_(update)
+                        rank_start += b.shape[1]
+                return dst
+        return super().__call__(_module, args, output)
+
+
+class AddmmPackedResidual(PackedResidual):
+    """Fused BF16 GEMM accumulation into disjoint output slices via addmm_."""
+
+    def __call__(self, _module, args, output):
+        x = args[0]
+        if (type(output) is torch.Tensor and output.dtype == torch.bfloat16
+                and output.ndim >= 2 and output.numel() > 0
+                and not (torch.is_grad_enabled() and output.requires_grad)):
+            self._ensure_packed(x.device)
+            if self._disjoint:
+                dst = (output if _can_reuse_output(output, x)
+                       else output.clone(memory_format=torch.contiguous_format))
+                with torch.autocast(device_type=x.device.type, enabled=False):
+                    x_bf16 = x if x.dtype == torch.bfloat16 else x.bfloat16()
+                    rank_input = F.linear(x_bf16, self.down)
+                    dst_2d = dst.view(-1, dst.shape[-1])
+                    low_2d = rank_input.reshape(-1, rank_input.shape[-1])
+                    rank_start = 0
+                    for start, b in self.factors:
+                        dst_2d.narrow(1, start, b.shape[0]).addmm_(
+                            low_2d.narrow(1, rank_start, b.shape[1]), b.T, beta=1.0, alpha=1.0
+                        )
+                        rank_start += b.shape[1]
+                return dst
+        return super().__call__(_module, args, output)
 
 
 class Hooks:
@@ -247,7 +320,11 @@ def build_stack(model, adapters, mode="reference_fp32"):
         return model.clone()
     if _INJECTION_KEY in model.injections:
         raise ValueError("use the three slots on a single MOSS Quant LoRA Delivery node")
-    branch_cls = {"reference_fp32": Residual, "packed_bf16": PackedResidual}.get(mode)
+    branch_cls = {
+        "reference_fp32": Residual,
+        "packed_bf16": PackedResidual,
+        "packed_bf16_addmm": AddmmPackedResidual,
+    }.get(mode)
     if branch_cls is None:
         raise ValueError(f"unknown MOSS LoRA delivery mode: {mode!r}")
 

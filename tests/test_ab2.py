@@ -96,6 +96,32 @@ class RestartedAB2MathTest(unittest.TestCase):
         )
         self.assertGreater(abs(float(out_norestart[0, 0]) - expected), 0.25)
 
+    def test_make_tail_dense_sigmas_tensor_returns_float32_schedule(self):
+        try:
+            import torch
+        except ImportError:
+            self.skipTest("torch not installed")
+
+        sigmas = ab2.make_tail_dense_sigmas_tensor(steps=10, shift=5.0, tail_power=1.4)
+        self.assertEqual(sigmas.dtype, torch.float32)
+        self.assertEqual(tuple(sigmas.shape), (11,))
+        self.assertAlmostEqual(float(sigmas[0]), 1.0, places=6)
+        self.assertAlmostEqual(float(sigmas[-2]), 0.17241379, places=6)
+        self.assertEqual(float(sigmas[-1]), 0.0)
+
+        sigmas6 = ab2.make_tail_dense_sigmas_tensor(steps=6, shift=5.0, tail_power=1.4, mode="nested_aligned")
+        self.assertEqual(tuple(sigmas6.shape), (7,))
+        self.assertAlmostEqual(float(sigmas6[0]), 1.0, places=6)
+        self.assertAlmostEqual(float(sigmas6[-2]), 0.17241379, places=6)
+        self.assertEqual(float(sigmas6[-1]), 0.0)
+
+        sigmas4 = ab2.make_tail_dense_sigmas_tensor(steps=4, shift=5.0, tail_power=1.4, mode="nested_aligned")
+        self.assertEqual(tuple(sigmas4.shape), (5,))
+        self.assertAlmostEqual(float(sigmas4[-2]), 0.17241379, places=6)
+
+        with self.assertRaises(ValueError):
+            ab2.make_tail_dense_sigmas_tensor(steps=6, mode="bogus")
+
 
 if __name__ == "__main__":
     unittest.main()

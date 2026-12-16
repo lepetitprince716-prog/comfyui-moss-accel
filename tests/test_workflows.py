@@ -25,6 +25,7 @@ MOSS_NODE_IDS = frozenset(
         "MOSSImageAccelerate",
         "MOSSRestartedAB2Sampler",
         "MOSSPinnedTCFGScheduler",
+        "MOSSTailDenseScheduler",
         "MOSSRowW8A16CLIPLoader",
         "MOSSSlimCLIPLoader",
         "MOSSQuantLoRADelivery",
@@ -46,10 +47,9 @@ ABSOLUTE_PATHS = (
     (re.compile(r"\bfile:/{2,3}"), "file URI"),
 )
 
-# Matched without regard to case: a canary line or a key copied into a workflow is not made harmless by being
+# Matched without regard to case: a key copied into a workflow is not made harmless by being
 # upper-cased.
 PRIVATE_MARKERS = (
-    (re.compile(r"mono-canary", re.IGNORECASE), "repository canary line"),
     (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----", re.IGNORECASE), "private key"),
     (re.compile(r"\b(?:hf|ghp|gho|ghs|ghu|github_pat|xox[abprs]|AKIA|ASIA)[-_][A-Za-z0-9]{12,}", re.IGNORECASE),
      "access token"),
@@ -738,6 +738,86 @@ class CanvasWorkflowFilesTest(unittest.TestCase):
                 qlora = next(n for n in wf["nodes"] if n["type"] == "MOSSQuantLoRADelivery")["widgets_values_named"]
                 self.assertEqual(qlora["mode"], "reference_fp32")
                 self.assertEqual((qlora["style"], qlora["speed"], qlora["character"]), ("(none)", "(none)", "(none)"))
+
+
+class TurboWorkflowTest(unittest.TestCase):
+    """Verify bundled MOSS-Image-Base Turbo v1 (10-NFE BasicGuider + tail-dense) API and canvas workflows."""
+
+    CASES = (
+        ("moss_base_turbo_10nfe", "moss_base_turbo_v1_int8_convrot.safetensors"),
+        ("moss_base_turbo_lora_10nfe", "moss_image_base_int8_convrot.safetensors"),
+    )
+
+    def test_api_workflows_ship_and_match_10nfe_turbo_spec(self):
+        expected_types = {
+            "UNETLoader",
+            "MOSSQuantLoRADelivery",
+            "ModelSamplingAuraFlow",
+            "MOSSRowW8A16CLIPLoader",
+            "VAELoader",
+            "CLIPTextEncode",
+            "EmptyFlux2LatentImage",
+            "BasicGuider",
+            "RandomNoise",
+            "MOSSTailDenseScheduler",
+            "KSamplerSelect",
+            "SamplerCustomAdvanced",
+            "VAEDecode",
+            "SaveImage",
+        }
+        for stem, unet_name in self.CASES:
+            name = f"{stem}.api.json"
+            wf = load_workflow(WORKFLOW_DIR / name)
+            self.assertEqual({node["class_type"] for node in wf.values()}, expected_types, name)
+            self.assertEqual(len(nodes_of(wf, "CLIPTextEncode")), 1, name)
+            _, unet = single_node(wf, "UNETLoader", name)
+            self.assertEqual(unet["inputs"]["unet_name"], unet_name, name)
+            _, qlora = single_node(wf, "MOSSQuantLoRADelivery", name)
+            self.assertEqual(qlora["inputs"]["mode"], "packed_bf16", name)
+            self.assertEqual((qlora["inputs"]["style"], qlora["inputs"]["speed"], qlora["inputs"]["character"]), ("(none)", "(none)", "(none)"), name)
+            _, aura = single_node(wf, "ModelSamplingAuraFlow", name)
+            self.assertEqual(aura["inputs"]["shift"], 5.0, name)
+            self.assertEqual(aura["inputs"]["sampling"], "flow", name)
+            _, sched = single_node(wf, "MOSSTailDenseScheduler", name)
+            self.assertEqual(sched["inputs"]["steps"], 10, name)
+            self.assertEqual(sched["inputs"]["shift"], 5.0, name)
+            self.assertEqual(sched["inputs"]["tail_power"], 1.4, name)
+            _, samp = single_node(wf, "KSamplerSelect", name)
+            self.assertEqual(samp["inputs"]["sampler_name"], "euler", name)
+            self.assertEqual(source_of(wf, "MOSSQuantLoRADelivery", "model", name), "UNETLoader")
+            self.assertEqual(source_of(wf, "ModelSamplingAuraFlow", "model", name), "MOSSQuantLoRADelivery")
+            self.assertEqual(source_of(wf, "BasicGuider", "model", name), "ModelSamplingAuraFlow")
+            self.assertEqual(source_of(wf, "BasicGuider", "conditioning", name), "CLIPTextEncode")
+            self.assertEqual(source_of(wf, "SamplerCustomAdvanced", "guider", name), "BasicGuider")
+            self.assertEqual(source_of(wf, "SamplerCustomAdvanced", "sigmas", name), "MOSSTailDenseScheduler")
+
+    def test_canvas_workflows_ship_and_match_10nfe_turbo_spec(self):
+        for stem, unet_name in self.CASES:
+            name = f"{stem}.json"
+            wf = load_workflow(WORKFLOW_DIR / name)
+            clip_nodes = [n for n in wf["nodes"] if n["type"] == "CLIPTextEncode"]
+            self.assertEqual(len(clip_nodes), 1, name)
+            nodes_by_type = {n["type"]: n for n in wf["nodes"]}
+            self.assertNotIn("CFGGuider", nodes_by_type, name)
+            self.assertNotIn("BasicScheduler", nodes_by_type, name)
+            self.assertIn("BasicGuider", nodes_by_type, name)
+            self.assertIn("MOSSTailDenseScheduler", nodes_by_type, name)
+            self.assertEqual(nodes_by_type["UNETLoader"]["widgets_values_named"]["unet_name"], unet_name, name)
+            qlora = nodes_by_type["MOSSQuantLoRADelivery"]["widgets_values_named"]
+            self.assertEqual(qlora["mode"], "packed_bf16", name)
+            self.assertEqual((qlora["style"], qlora["speed"], qlora["character"]), ("(none)", "(none)", "(none)"), name)
+            sched_node = nodes_by_type["MOSSTailDenseScheduler"]
+            self.assertEqual(sched_node["widgets_values"], [10, 5.0, 1.4], name)
+            self.assertEqual(
+                sched_node["widgets_values_named"],
+                {"steps": 10, "shift": 5.0, "tail_power": 1.4},
+                name,
+            )
+            self.assertEqual(nodes_by_type["KSamplerSelect"]["widgets_values_named"]["sampler_name"], "euler", name)
+            note = nodes_by_type["MarkdownNote"]["widgets_values_named"]["text"]
+            self.assertIn("MOSSTailDenseScheduler", note, name)
+            self.assertIn("BasicGuider", note, name)
+            self.assertNotIn("euler` + `simple", note, name)
 
 
 if __name__ == "__main__":

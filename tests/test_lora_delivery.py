@@ -237,6 +237,94 @@ class LoRADeliveryTest(unittest.TestCase):
             result = delivery.Residual(terms).wide(x, base)
         torch.testing.assert_close(result.double(), expected, rtol=1e-6, atol=1e-6)
 
+    def test_packed_bf16_disjoint_inplace_is_bit_identical_to_wide(self):
+        terms = self.terms(.75)["qkv"]
+        stack = [replace(t, slot=str(i), scale=t.scale * s)
+                 for i, s in enumerate((1., -.25, .5)) for t in reversed(terms)]
+        packed = delivery.PackedResidual(stack)
+        x = self.x.to(torch.bfloat16)
+        base = torch.randn(*x.shape[:-1], 6, dtype=torch.bfloat16)
+        ref = packed.wide(x, base.clone()).to(torch.bfloat16)
+
+        live = base.clone()
+        got = packed(None, (x,), live)
+        self.assertTrue(packed._disjoint)
+        self.assertIs(got, live)
+        self.assertTrue(torch.equal(got, ref))
+
+        # Non-contiguous BF16 output must not mutate caller storage and stays bit-identical.
+        non_contig_parent = torch.randn(1, 6, 2, dtype=torch.bfloat16)
+        non_contig_view = non_contig_parent.transpose(1, 2)
+        before = non_contig_parent.clone()
+        ref_nc = packed.wide(x, non_contig_view.clone()).to(torch.bfloat16)
+        got_nc = packed(None, (x,), non_contig_view)
+        self.assertIsNot(got_nc, non_contig_view)
+        self.assertTrue(torch.equal(non_contig_parent, before))
+        self.assertTrue(torch.equal(got_nc, ref_nc))
+
+        # Identity/aliased output (same data_ptr as input) must not corrupt input x.
+        square_terms = [delivery.Term("style", "id", torch.ones(1, 4), torch.ones(4, 1), 0.5, 0)]
+        packed_id = delivery.PackedResidual(square_terms)
+        x_orig = x.clone()
+        ref_id = packed_id.wide(x_orig, x_orig.clone()).to(torch.bfloat16)
+        got_id = packed_id(None, (x,), x)
+        self.assertIsNot(got_id, x)
+        self.assertTrue(torch.equal(x, x_orig))
+        self.assertTrue(torch.equal(got_id, ref_id))
+
+    def test_packed_bf16_overlapping_slices_and_grad_fall_back_to_wide(self):
+        overlap = [
+            delivery.Term("style", "a", torch.tensor([[1., -1., 0.5, 0.25]]), torch.tensor([[0.5], [1.], [-0.5], [0.25]]), 1.0, 0),
+            delivery.Term("speed", "b", torch.tensor([[0.25, 0.5, -1., 1.]]), torch.tensor([[1.], [-0.25], [0.5], [0.75]]), 0.5, 2),
+        ]
+        packed = delivery.PackedResidual(overlap)
+        x = self.x.to(torch.bfloat16)
+        base = torch.randn(*x.shape[:-1], 6, dtype=torch.bfloat16)
+        ref = packed.wide(x, base.clone()).to(torch.bfloat16)
+        got = packed(None, (x,), base.clone())
+        self.assertFalse(packed._disjoint)
+        self.assertTrue(torch.equal(got, ref))
+
+        # Autograd-enabled BF16 output must not fail with in-place view modification.
+        terms = self.terms(.5)["qkv"]
+        packed_grad = delivery.PackedResidual(terms)
+        out_grad = torch.randn(*x.shape[:-1], 6, dtype=torch.bfloat16, requires_grad=True)
+        res_grad = packed_grad(None, (x,), out_grad)
+        res_grad.sum().backward()
+        self.assertIsNotNone(out_grad.grad)
+
+    def test_packed_bf16_addmm_matches_packed_and_releases_on_eject(self):
+        terms = self.terms(.75)["qkv"]
+        stack = [replace(t, slot=str(i), scale=t.scale * s)
+                 for i, s in enumerate((1., -.25, .5)) for t in reversed(terms)]
+        x = self.x.to(torch.bfloat16)
+        base = torch.randn(*x.shape[:-1], 6, dtype=torch.bfloat16)
+        ref = delivery.PackedResidual(stack)(None, (x,), base.clone())
+
+        addmm = delivery.AddmmPackedResidual(stack)
+        live = base.clone()
+        got = addmm(None, (x,), live)
+        self.assertIs(got, live)
+        torch.testing.assert_close(got.float(), ref.float(), atol=0.08, rtol=0.01)
+
+        # Empty-batch 3D BF16 tensor must not crash BLAS addmm_.
+        empty_x = torch.empty(0, 2, 4, dtype=torch.bfloat16)
+        empty_out = torch.empty(0, 2, 6, dtype=torch.bfloat16)
+        self.assertEqual(tuple(addmm(None, (empty_x,), empty_out).shape), (0, 2, 6))
+
+        # Hook eject releases all packed device buffers.
+        self.module.qkv.to(torch.bfloat16)
+        hooks = delivery.Hooks({"qkv": terms}, delivery.AddmmPackedResidual)
+        self.addCleanup(hooks.eject, self.patcher)
+        hooks.inject(self.patcher)
+        with torch.no_grad():
+            self.module.qkv(x)
+        branch = hooks.active[0][1]
+        buffers = [weakref.ref(branch.down), *(weakref.ref(b) for _, b in branch.factors)]
+        hooks.eject(self.patcher)
+        self.assertTrue(all(ref_buf() is None for ref_buf in buffers))
+        self.assertFalse(branch._disjoint)
+
 
 @unittest.skipIf(SKIP, SKIP or "")
 class LoRADeliveryComfyTest(unittest.TestCase):
@@ -324,7 +412,7 @@ class LoRADeliveryComfyTest(unittest.TestCase):
             self.assertEqual((kind, options["default"], options["min"], options["max"], options["step"]),
                              ("FLOAT", 1., -10., 10., .001))
         _, mode = schema["optional"]["mode"]
-        self.assertEqual(mode["options"], ["reference_fp32", "packed_bf16"])
+        self.assertEqual(mode["options"], ["reference_fp32", "packed_bf16", "packed_bf16_addmm"])
         self.assertEqual(mode["default"], "reference_fp32")
 
         clone = object()

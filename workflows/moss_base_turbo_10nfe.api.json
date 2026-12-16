@@ -1,0 +1,189 @@
+{
+  "1": {
+    "inputs": {
+      "unet_name": "moss_base_turbo_v1_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "MOSS-Image-Base Turbo v1 (INT8 convrot)"
+    }
+  },
+  "2": {
+    "inputs": {
+      "model": [
+        "1",
+        0
+      ],
+      "style": "(none)",
+      "style_strength": 1.0,
+      "speed": "(none)",
+      "speed_strength": 1.0,
+      "character": "(none)",
+      "character_strength": 1.0,
+      "mode": "packed_bf16"
+    },
+    "class_type": "MOSSQuantLoRADelivery",
+    "_meta": {
+      "title": "Optional Base Style LoRA (INT8-safe parallel)"
+    }
+  },
+  "3": {
+    "inputs": {
+      "shift": 5.0,
+      "sampling": "flow",
+      "model": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "ModelSamplingAuraFlow",
+    "_meta": {
+      "title": "Flow Shift (5.0)"
+    }
+  },
+  "5": {
+    "inputs": {
+      "clip_name": "qwen3.5_9b_row_w8a16_slim.safetensors"
+    },
+    "class_type": "MOSSRowW8A16CLIPLoader",
+    "_meta": {
+      "title": "Row-W8A16 Slim TE (7.94 GB)"
+    }
+  },
+  "6": {
+    "inputs": {
+      "vae_name": "flux2-vae_small.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Flux2 VAE (small)"
+    }
+  },
+  "7": {
+    "inputs": {
+      "text": "An adult woman dancer in her late twenties wearing an ink-black modern kimono wrap with wide flowing indigo-and-ivory silk sleeves and a woven obi sash spins dynamically across a rain-dampened stone temple courtyard beneath crisscrossing rows of paper festival lanterns. Arched in a sweeping diagonal mid-spin twist, her right hand holds the wooden wand of a long billowing crimson silk dance ribbon trailing in a bright spiral arc through the night air while her left palm rests lightly against her waist sash, her dark hair fanning outward amid swirling scarlet autumn maple leaves.\n\nSteep high-angle three-quarter action shot looking down from an upper wooden temple balcony, shadowed maple boughs framing the upper-left corner for depth; warm amber-orange light from dozens of suspended paper lanterns pools across the wet stone flagstones and illuminates her upturned face and spinning sleeves against deep midnight-indigo roof eaves.\n\nModern theatrical anime illustration with expressive kinetic ink linework, a modern anime face with an adult's proportions, large vivid eyes with gradient irises and layered highlights, a small nose and a narrow chin; glossy dark hair fanning in fine strand lines, muted wet charcoal stone and deep indigo base with warm lantern amber and a single sweeping scarlet silk-and-maple accent.",
+      "clip": [
+        "5",
+        0
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "Positive Prompt"
+    }
+  },
+  "9": {
+    "inputs": {
+      "width": 1024,
+      "height": 1024,
+      "batch_size": 1
+    },
+    "class_type": "EmptyFlux2LatentImage",
+    "_meta": {
+      "title": "Base Latent (1024 x 1024)"
+    }
+  },
+  "11": {
+    "inputs": {
+      "model": [
+        "3",
+        0
+      ],
+      "conditioning": [
+        "7",
+        0
+      ]
+    },
+    "class_type": "BasicGuider",
+    "_meta": {
+      "title": "Basic Guider (1 NFE per step)"
+    }
+  },
+  "12": {
+    "inputs": {
+      "noise_seed": 2026120901
+    },
+    "class_type": "RandomNoise",
+    "_meta": {
+      "title": "Noise Seed"
+    }
+  },
+  "13": {
+    "inputs": {
+      "steps": 10,
+      "shift": 5.0,
+      "tail_power": 1.4
+    },
+    "class_type": "MOSSTailDenseScheduler",
+    "_meta": {
+      "title": "Tail-Dense Schedule (10 steps, tail_power 1.4)"
+    }
+  },
+  "14": {
+    "inputs": {
+      "sampler_name": "euler"
+    },
+    "class_type": "KSamplerSelect",
+    "_meta": {
+      "title": "Euler Sampler"
+    }
+  },
+  "15": {
+    "inputs": {
+      "noise": [
+        "12",
+        0
+      ],
+      "guider": [
+        "11",
+        0
+      ],
+      "sampler": [
+        "14",
+        0
+      ],
+      "sigmas": [
+        "13",
+        0
+      ],
+      "latent_image": [
+        "9",
+        0
+      ]
+    },
+    "class_type": "SamplerCustomAdvanced",
+    "_meta": {
+      "title": "10-NFE Turbo Sampler"
+    }
+  },
+  "16": {
+    "inputs": {
+      "samples": [
+        "15",
+        0
+      ],
+      "vae": [
+        "6",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "Decode Image"
+    }
+  },
+  "17": {
+    "inputs": {
+      "filename_prefix": "moss_base_turbo_10nfe",
+      "images": [
+        "16",
+        0
+      ]
+    },
+    "class_type": "SaveImage",
+    "_meta": {
+      "title": "Save Image"
+    }
+  }
+}
