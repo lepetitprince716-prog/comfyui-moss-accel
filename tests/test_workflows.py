@@ -740,6 +740,51 @@ class CanvasWorkflowFilesTest(unittest.TestCase):
                 self.assertEqual((qlora["style"], qlora["speed"], qlora["character"]), ("(none)", "(none)", "(none)"))
 
 
+class BaseReferenceAndTurboTest(unittest.TestCase):
+    def test_only_tcfg20_is_the_training_free_reference(self):
+        for stem, label in (("moss_base_tcfg20", "Training-free reference"),
+                            ("moss_base_ab2_20nfe", "Speed comparison")):
+            api = load_workflow(WORKFLOW_DIR / f"{stem}.api.json")
+            canvas = load_workflow(WORKFLOW_DIR / f"{stem}.json")
+            nodes = {n["type"]: n for n in canvas["nodes"]}
+            title = single_node(api, "MOSSImageAccelerate")[1]["_meta"]["title"]
+            self.assertTrue(title.startswith(label), title)
+            self.assertEqual(nodes["MOSSImageAccelerate"]["title"], title)
+            self.assertNotIn("LoraLoaderModelOnly", nodes)
+            delivery = nodes["MOSSQuantLoRADelivery"]["widgets_values_named"]
+            self.assertEqual(delivery["mode"], "packed_bf16")
+            self.assertEqual(delivery["speed"], "(none)")
+
+    def test_v13_canvas_and_api_use_the_same_positive_only_eight_step_grid(self):
+        stem = "moss_base_turbo_v13_8nfe"
+        api = load_workflow(WORKFLOW_DIR / f"{stem}.api.json")
+        canvas = load_workflow(WORKFLOW_DIR / f"{stem}.json")
+        for n in canvas["nodes"]:
+            if n["type"] == "MarkdownNote":
+                continue
+            node = api[str(n["id"])]
+            self.assertEqual(n["type"], node["class_type"])
+            for name, value in node["inputs"].items():
+                if is_link(value):
+                    link = next(i for i in n["inputs"] if i["name"] == name)["link"]
+                    wire = next(w for w in canvas["links"] if w[0] == link)
+                    self.assertEqual([str(wire[1]), wire[2]], value)
+                else:
+                    self.assertEqual(n["widgets_values_named"][name], value)
+        self.assertEqual(len(nodes_of(api, "CLIPTextEncode")), 1)
+        self.assertEqual(source_of(api, "SamplerCustomAdvanced", "guider"), "BasicGuider")
+        self.assertEqual(source_of(api, "BasicGuider", "model"), "ModelSamplingAuraFlow")
+        self.assertEqual(source_of(api, "ModelSamplingAuraFlow", "model"), "MOSSQuantLoRADelivery")
+        self.assertEqual(single_node(api, "MOSSQuantLoRADelivery")[1]["inputs"]["speed"], "(none)")
+        self.assertEqual(single_node(api, "UNETLoader")[1]["inputs"]["unet_name"],
+                         "moss_base_turbo_v13_int8_convrot.safetensors")
+        self.assertEqual(single_node(api, "KSamplerSelect")[1]["inputs"]["sampler_name"], "euler")
+        schedule = single_node(api, "MOSSTailDenseScheduler")[1]["inputs"]
+        self.assertEqual(schedule, {"steps": 8, "shift": 5.0, "tail_power": 1.4, "mode": "tail_dense"})
+        self.assertEqual(tuple(round(x, 6) for x in plan.tail_dense_sigmas(8, 5, 1.4)),
+                         (1.0, 0.960380, 0.909586, 0.843099, 0.753180, 0.628728, 0.456853, 0.222039, 0.0))
+
+
 class TurboWorkflowTest(unittest.TestCase):
     """Verify bundled MOSS-Image-Base Turbo v1 (10-NFE BasicGuider + tail-dense) API and canvas workflows."""
 

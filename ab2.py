@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .plan import nested_aligned_sigmas, pinned_tcfg_sigmas, tail_dense_sigmas
+from .plan import RUN_KEY, nested_aligned_sigmas, pinned_tcfg_sigmas, tail_dense_sigmas
 
 
 def step_restarted_ab2(
@@ -38,9 +38,8 @@ def sample_restarted_ab2(
     ratio_cap: float = 0.50,
 ):
     """ComfyUI k_diffusion-compatible variable-step AB2 sampler that restarts to Euler at the CFG cutoff."""
-    import torch
-
     extra_args = {} if extra_args is None else extra_args
+    run = extra_args.get("model_options", {}).get("transformer_options", {}).get(RUN_KEY)
     s_in = x.new_ones([x.shape[0]])
     v_prev = None
     h_prev: float | None = None
@@ -58,7 +57,10 @@ def sample_restarted_ab2(
             x = denoised
             break
         v_cur = (x - denoised) / sigmas[i]
-        in_guided = sigma_cur > cutoff_thresh
+        # The model call advances the same cursor that selects CFG vs. positive-only.
+        in_guided = run.cursor.tcfg_guided if run is not None and run.cursor is not None else None
+        if in_guided is None:
+            in_guided = sigma_cur > cutoff_thresh
         restart = prev_in_guided and not in_guided
         x, h_cur = step_restarted_ab2(
             x, v_cur, sigma_cur, sigma_next, v_prev, h_prev, restart=restart, ratio_cap=ratio_cap

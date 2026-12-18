@@ -13,11 +13,10 @@ import comfy.model_sampling
 import comfy.patcher_extension
 import comfy.samplers
 
-from .plan import (Action, CacheSpace, Cursor, Settings, SkipMode, coverage_of, equivalent_steps, forward_count,
+from .plan import (RUN_KEY, Action, CacheSpace, Cursor, Settings, SkipMode, coverage_of, equivalent_steps, forward_count,
                    parse_schedule, plan_steps)
 
 SETTINGS_KEY = "moss_image_accelerate"
-RUN_KEY = "moss_image_accelerate_run"
 log = logging.getLogger("moss_image_accelerate")
 
 

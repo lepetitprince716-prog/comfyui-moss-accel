@@ -9,6 +9,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 PROJECT = pathlib.Path(__file__).resolve().parent.parent
 HAS_TORCH = importlib.util.find_spec("torch") is not None
@@ -83,6 +84,44 @@ class SlimTETest(unittest.TestCase):
             p.write_bytes(b"\x10\x00\x00\x00")
             with self.assertRaises(EOFError):
                 slim_te.read_safetensors_header(p)
+
+    def test_invalid_storage_is_rejected_before_allocation(self):
+        with tempfile.TemporaryDirectory() as td, patch.object(torch, "empty", side_effect=AssertionError("allocated")):
+            path = pathlib.Path(td) / "bad.safetensors"
+            for offsets, size in (([0, 2], 2), ([0, 16], 15), ([0, 16], 17), ([1, 17], 17), ([-1, 15], 15)):
+                with self.subTest(offsets=offsets, size=size):
+                    header = json.dumps({"x": dict(dtype="F32", shape=[2, 2], data_offsets=offsets)}).encode()
+                    path.write_bytes(struct.pack("<Q", len(header)) + header + bytes(size))
+                    with self.assertRaises(ValueError):
+                        with slim_te.SafetensorsStreamReader(path) as reader:
+                            reader.get_tensor("x")
+            path.write_bytes(struct.pack("<Q", 2**63))
+            with self.assertRaises(ValueError):
+                slim_te.read_safetensors_header(path)
+
+    def test_row_weights_require_int8_and_column_scales_even_for_square_matrices(self):
+        weight = torch.ones((2, 2), dtype=torch.int8)
+        scale = torch.tensor([[1.], [2.]], dtype=torch.bfloat16)
+        for module in (slim_te.RowW8A16Linear, slim_te.RowW8A16Embedding):
+            with self.subTest(module=module):
+                with self.assertRaisesRegex(ValueError, "scale"):
+                    module(weight, scale.flatten())
+                with self.assertRaisesRegex(ValueError, "INT8"):
+                    module(weight.float(), scale)
+
+    def test_unscaled_int8_projection_cannot_be_assigned_as_a_plain_linear(self):
+        layer = torch.nn.Module()
+        layer.proj = torch.nn.Linear(4, 2, bias=False, device="meta")
+        with self.assertRaisesRegex(ValueError, r"proj\.weight_scale"):
+            slim_te._assign_leaf_tensor(layer, "proj.weight", torch.ones(2, 4, dtype=torch.int8))
+        self.assertTrue(layer.proj.weight.is_meta)
+
+    def test_column_scales_must_be_positive_and_finite(self):
+        weight = torch.ones(2, 4, dtype=torch.int8)
+        for module in (slim_te.RowW8A16Linear, slim_te.RowW8A16Embedding):
+            for value in (float("nan"), float("inf"), 0., -1.):
+                with self.subTest(module=module, value=value), self.assertRaisesRegex(ValueError, "scale"):
+                    module(weight, torch.tensor([[1.], [value]], dtype=torch.bfloat16))
 
     def test_row_w8a16_linear_matches_dense_bf16_and_tracks_int8_params(self):
         gen = torch.Generator().manual_seed(7)

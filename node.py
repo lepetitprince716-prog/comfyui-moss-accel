@@ -129,15 +129,27 @@ class MOSSQuantLoRADelivery(io.ComfyNode):
             display_name="MOSS Quant LoRA Delivery",
             category="advanced/loaders",
             description=(
-                "Adds up to three linear LoRAs to the diffusion model as parallel residuals, without merging "
-                "or requantizing base weights. Text-encoder keys are ignored. A slot at zero strength does nothing."
+                "Mixes up to three linear LoRA or full-factor LoKr adapters on the diffusion model. Only "
+                "fast_convrot_bake requantizes weights. Text-encoder keys and zero-strength slots are ignored."
             ),
             inputs=inputs + [io.Combo.Input(
-                "mode", options=["reference_fp32", "packed_bf16", "packed_bf16_addmm"], optional=True,
+                "mode", options=["reference_fp32", "packed_bf16", "packed_bf16_addmm", "fast_convrot_bake"], optional=True,
                 default="reference_fp32",
-                tooltip="reference_fp32: FP32 residuals and accumulation. packed_bf16: packs ranks for BF16 matmuls "
-                        "with disjoint BF16 in-place accumulation (FP32 fallback on overlap/non-BF16). "
-                        "packed_bf16_addmm: fuses up-projection and accumulation via BF16 addmm_.",
+                tooltip="reference_fp32: FP32 residuals and accumulation. packed_bf16: BF16 LoKr factors and packed LoRA ranks "
+                        "with fused LoKr and matching LoRA updates on supported CUDA devices with Triton. "
+                        "Overlaps within a pass or non-BF16 outputs use FP32 accumulation. "
+                        "packed_bf16_addmm: fuses LoRA up-projection and accumulation via BF16 addmm_. "
+                        "fast_convrot_bake: temporarily merges into resident INT8 ConvRot weights without forward "
+                        "hooks. Other layers use packed_bf16. Requantization can change image details.",
+            ), io.Combo.Input(
+                "backup_device", options=["gpu", "cpu_pinned"], optional=True, default="gpu",
+                tooltip="fast_convrot_bake only. Keep original INT8 weights and scales on the device for faster "
+                        "swaps, or use pinned CPU memory to save VRAM.",
+            ), io.Combo.Input(
+                "compile_mode", options=["off", "default", "reduce-overhead", "max-autotune-no-cudagraphs"],
+                optional=True, default="off",
+                tooltip="fast_convrot_bake only. Compile hook-free MOSS blocks with torch.compile. "
+                        "The first run takes longer. CUDA requires a compatible Triton build.",
             )],
             outputs=[io.Model.Output()],
         )
@@ -146,14 +158,14 @@ class MOSSQuantLoRADelivery(io.ComfyNode):
     def execute(cls, model, style: str = "(none)", style_strength: float = 1.0,
                 speed: str = "(none)", speed_strength: float = 1.0,
                 character: str = "(none)", character_strength: float = 1.0,
-                mode: str = "reference_fp32") -> io.NodeOutput:
+                mode: str = "reference_fp32", backup_device: str = "gpu", compile_mode: str = "off") -> io.NodeOutput:
         from .lora_delivery import build_stack
 
         slots = (("style", style, style_strength), ("speed", speed, speed_strength),
                  ("character", character, character_strength))
         adapters = [(slot, folder_paths.get_full_path_or_raise("loras", name), strength)
                     for slot, name, strength in slots if name != "(none)" and strength != 0.0]
-        return io.NodeOutput(build_stack(model, adapters, mode))
+        return io.NodeOutput(build_stack(model, adapters, mode, backup_device=backup_device, compile_mode=compile_mode))
 
 
 class MOSSRestartedAB2Sampler(io.ComfyNode):
@@ -170,7 +182,7 @@ class MOSSRestartedAB2Sampler(io.ComfyNode):
             ),
             inputs=[
                 io.Float.Input("cfg_cutoff_sigma", default=0.701, min=0.0, max=1.0, step=0.001,
-                               tooltip="Sigma where CFG drops to 1; resets AB2 history to Euler on the first step at or below this value."),
+                               tooltip="Fallback restart sigma. With an active TCFG plan, AB2 restarts on its first unguided step."),
                 io.Float.Input("ratio_cap", default=0.50, min=0.0, max=1.0, step=0.05,
                                tooltip="Upper bound on AB2 extrapolation ratio h_k / (2 * h_{k-1}). 0.50 balances crispness and line weight; 0.0 is Euler."),
             ],
@@ -190,8 +202,8 @@ class MOSSPinnedTCFGScheduler(io.ComfyNode):
             display_name="MOSS Pinned TCFG Scheduler",
             category="sampling/custom_sampling/sigmas",
             description=(
-                "Builds a shift-5 flow-matching sigma schedule pinned so sigmas[guided_steps] == cutoff_sigma "
-                "(default 15 steps: 9 guided down to 0.701 + 6 unguided tail steps = 24 NFE with tcfg_15)."
+                "Pins sigmas[guided_steps] to cutoff_sigma. The TCFG preset determines when guidance ends "
+                "and AB2 restarts (tcfg_15: 9 guided steps + 6 unguided steps = 24 NFE)."
             ),
             inputs=[
                 io.Int.Input("steps", default=15, min=2, max=100, step=1),
@@ -253,7 +265,3 @@ class MOSSImageAccelerateExtension(ComfyExtension):
             MOSSSlimCLIPLoader,
             MOSSQuantLoRADelivery,
         ]
-
-
-async def comfy_entrypoint() -> MOSSImageAccelerateExtension:
-    return MOSSImageAccelerateExtension()

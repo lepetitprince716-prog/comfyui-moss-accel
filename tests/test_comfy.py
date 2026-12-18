@@ -10,6 +10,7 @@ import os
 import pathlib
 import sys
 import unittest
+from unittest.mock import patch
 
 PROJECT = pathlib.Path(__file__).resolve().parent.parent
 COMFY = os.environ.get("COMFYUI_PATH", "")
@@ -79,10 +80,39 @@ class WorkflowSchemaInComfyTest(unittest.TestCase):
 
         check_workflow_widgets(self, visible_inputs)
 
+    def test_opt_in_compiled_convrot_matches_kitchen(self):
+        import comfy_kitchen as ck
+        ops = importlib.import_module(package.__name__ + ".compile_int8")
+        compiled = ops.compile_block(lambda x, w, s, situ: ops.int8_linear(x, w, s, situ))
+        with torch.inference_mode():
+            w = torch.randint(-127, 128, (256, 256), dtype=torch.int8)
+            s = torch.rand(256, 1) / 100
+            for situ in (False, True):
+                x = torch.randn(1, 16, 512 if situ else 256, dtype=torch.bfloat16)
+                expected = ck.int8_linear(x, w, s, out_dtype=x.dtype, convrot=True, convrot_groupsize=256,
+                                          input_act="situ" if situ else None)
+                self.assertTrue(torch.equal(compiled(x, w, s, situ), expected))
 
-def make_model():
-    config = comfy.supported_models.MOSSImage({"image_model": "moss_image", "dim": 64, "ffn_dim": 128, "num_heads": 4,
-                                               "num_layers": 2, "text_dim": 32, "latent_channels": 128})
+    def test_sage_op_traces_as_one_opaque_nhd_call(self):
+        ops = importlib.import_module(package.__name__ + ".compile_int8")
+
+        class Attention(torch.nn.Module):
+            def forward(self, q, k, v):
+                return ops.sage_nhd(q, k, v)
+
+        qkv = torch.empty((1, 17, 3, 4, 128), dtype=torch.bfloat16).unbind(2)
+        graph = torch.export.export(Attention(), qkv).graph
+        calls = [n for n in graph.nodes if n.op == "call_function"]
+        self.assertEqual([n.target for n in calls], [torch.ops.moss_accel.sage_nhd.default])
+        output = calls[0].meta["val"]
+        self.assertEqual(output.shape, qkv[0].shape)
+        self.assertTrue(output.is_contiguous())
+
+
+def make_model(*, num_layers=2, fused_qkv=False, ffn_dim=128):
+    config = comfy.supported_models.MOSSImage({"image_model": "moss_image", "dim": 64, "ffn_dim": ffn_dim, "num_heads": 4,
+                                               "num_layers": num_layers, "fused_qkv": fused_qkv,
+                                               "text_dim": 32, "latent_channels": 128})
     config.set_inference_dtype(torch.float32, torch.float32)
     model = config.get_model({}, device="cpu")
     # Unit norms and fan-in scaled weights: at this size the negative prompt then moves the result by about 8%
@@ -190,6 +220,17 @@ class ComfyTest(unittest.TestCase):
                     p = plan.plan_steps(steps, plan.PRESETS[preset])
                     self.assert_calls_follow(recorder, p)
                     self.assertEqual(len(recorder.calls), plan.forward_count(p))
+
+    def test_ab2_restarts_at_the_actual_tcfg_transition_not_an_early_sigma_pin(self):
+        ab2 = sys.modules[package.__name__ + ".ab2"]
+        model, recorder = self.recorded()
+        sigmas = ab2.make_pinned_tcfg_sigmas_tensor(steps=15, guided_steps=8)
+        with patch.object(ab2, "step_restarted_ab2", wraps=ab2.step_restarted_ab2) as step:
+            comfy.sample.sample_custom(self.accelerate(model, "tcfg_15"), self.noise.clone(), 2.5,
+                                       ab2.make_restarted_ab2_sampler(), sigmas, self.cond, self.neg,
+                                       self.latent, disable_pbar=True, seed=1)
+        self.assert_calls_follow(recorder, plan.plan_steps(15, plan.PRESETS["tcfg_15"]))
+        self.assertEqual([i for i, call in enumerate(step.call_args_list) if call.kwargs["restart"]], [9])
 
     def test_custom_inputs_reach_the_plan(self):
         model, recorder = self.recorded()

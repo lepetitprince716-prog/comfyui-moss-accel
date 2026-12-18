@@ -7,6 +7,8 @@ import math
 from dataclasses import dataclass
 from typing import Callable, Sequence
 
+RUN_KEY = "moss_image_accelerate_run"
+
 
 class Action(enum.Enum):
     """What one sampling step evaluates.
@@ -312,6 +314,13 @@ class Cursor:
     @property
     def irregular(self) -> bool:
         return self.irregular_at is not None
+
+    @property
+    def tcfg_guided(self) -> bool | None:
+        """The active TCFG regime, or None for plans without an unguided tail."""
+        if self.last < 0 or self.plan[-1] is not Action.UNGUIDED:
+            return None
+        return self.irregular or self.plan[self.last] is not Action.UNGUIDED
 
     def advance(self, sigma: float) -> Action:
         self.calls += 1

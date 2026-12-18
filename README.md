@@ -20,7 +20,7 @@ Restart ComfyUI, then open the [two-pass canvas workflow](workflows/moss_accel_t
 To use the node in an existing graph, place **MOSS-Image Accelerate** on the `MODEL` line just before the sampler:
 
 ```text
-UNETLoader -> (LoraLoaderModelOnly) -> ModelSamplingAuraFlow -> MOSS-Image Accelerate -> KSampler
+UNETLoader -> (MOSSQuantLoRADelivery) -> ModelSamplingAuraFlow -> MOSS-Image Accelerate -> KSampler
 ```
 
 ### Optional slim Qwen3.5-9B text encoder loaders
@@ -33,11 +33,17 @@ Each sampling logs one line, for example:
 `MOSS-Image Accelerate: preset fast, 25 steps (coverage 1.00, 25.00 equivalent steps), plan FFFFFFFFFCSFCSFCSFCSFCSFF, forwards 35 of 50 (plan 35), served F15 C5 S5`.
 `coverage` is the share of the model's whole schedule the run covers; see [Partial denoise](#partial-denoise).
 
-### Optional quantized LoRA delivery
+### Optional LoRA and LoKr delivery on quantized models
 
-Use **MOSS Quant LoRA Delivery** (`MOSSQuantLoRADelivery`) on the `MODEL` line in place of merging those same LoRAs with `LoraLoaderModelOnly`. The `style`, `speed`, and `character` slots take `.safetensors` files from ComfyUI's `loras` folder, each with its own signed strength. `(none)` and strength `0` skip the slot entirely. The node applies only linear diffusion LoRAs; it ignores text-encoder tensors and reports unsupported or unmapped diffusion tensors as errors.
+Use **MOSS Quant LoRA Delivery** (`MOSSQuantLoRADelivery`) on the `MODEL` line instead of merging the same adapters with `LoraLoaderModelOnly`. The `style`, `speed`, and `character` slots take `.safetensors` files from ComfyUI's `loras` folder, each with its own signed strength. `(none)` and strength `0` skip the slot entirely. The node targets diffusion linear layers, ignores text-encoder tensors and reports unsupported or unmapped diffusion tensors as errors.
 
-The node adds the LoRA output in parallel without changing the base weights, including INT8 ConvRot weights. `reference_fp32` (default) computes residuals in FP32 and casts the sum back to the model output dtype once. `packed_bf16` packs ranks for fewer BF16 matmul calls at some cost to precision. Hooked fused projections use the normal module forward so the LoRA runs. Adapter buffers stay on the execution device while injected and are released when ComfyUI ejects the model; they are not included in DynamicVRAM's weight budget.
+All modes can mix LoRA and LoKr on the same layer or QKV slice. LoKr requires two full matrices (`lokr_w1`, `lokr_w2`). Only the slot strength scales them. The three residual modes apply them directly to activations without changing the base weights.
+
+`reference_fp32` (default) computes residuals in FP32 and casts the sum back once. Both BF16 modes pack LoRA ranks and use BF16 LoKr factors. On disjoint BF16 outputs, `packed_bf16_addmm` also fuses LoRA up-projection and addition. On stock MOSS INT8 ConvRot blocks, the up-projection adapters run before SiTU. The down-projection adapters use the same rounded activation as the base, before ConvRot rotates it. Other hooked layers use the normal module forward. Adapter buffers stay on the execution device until ComfyUI ejects the model and are outside DynamicVRAM's weight budget.
+
+Use `fast_convrot_bake` to merge the stack once per injection on resident INT8 ConvRot layers. It adds the adapters before rotation and requantizes once per projection, so those layers need no forward hooks. Offloaded or unsupported layers use `packed_bf16`. Requantization can change image details.
+
+If DynamicVRAM pages the weights, start ComfyUI with `--disable-dynamic-vram` and allow enough VRAM for the model. `backup_device=gpu` keeps a copy of the original INT8 codes and scales on the device. Choose `cpu_pinned` to save VRAM at the cost of transfers. ComfyUI restores the original bytes on ejection. Do not run another clone of the same model while the merge is active.
 
 ---
 
@@ -45,18 +51,25 @@ The node adds the LoRA output in parallel without changing the base weights, inc
 
 Use the canvas JSONs in the editor and the `.api.json` files with the prompt API. NFE counts DiT forwards, not sampler steps.
 
+For **MOSS-Image-Base**, start with `tcfg_20` (20 Euler steps, 33 NFE). This is the training-free reference. Restarted AB2 at 20 NFE is a speed comparison: hands and lettering can change even at the same seed.
+
 | Recipe | Canvas | API | Bundled preset and steps |
 |---|---|---|---|
 | MOSS-Image two-pass | [JSON](workflows/moss_accel_two_pass.json) | [JSON](workflows/moss_accel_two_pass.api.json) | `fast` (25) → `refine` (7) |
 | Base-50 two-pass, 2 MP | [JSON](workflows/moss_base50_fast50_two_pass.json) | [JSON](workflows/moss_base50_fast50_two_pass.api.json) | `fast_50` (50) → `refine` (9) |
 | OPD poster (SFT-only legacy) | [JSON](workflows/moss_opd12_refine7_poster.json) | [JSON](workflows/moss_opd12_refine7_poster.api.json) | 12-step distilled pass at CFG 1 → `refine` (7) |
-| Base truncated CFG (safest LoRA / merge margin) | [JSON](workflows/moss_base_tcfg20.json) | [JSON](workflows/moss_base_tcfg20.api.json) | `tcfg_20`, 20 steps / 33 NFE (~3.0×) |
+| **Base training-free reference** | [JSON](workflows/moss_base_tcfg20.json) | [JSON](workflows/moss_base_tcfg20.api.json) | `tcfg_20`, 20 steps / 33 NFE (~3.0×) |
+| **Turbo v1.3 template** | [JSON](workflows/moss_base_turbo_v13_8nfe.json) | [JSON](workflows/moss_base_turbo_v13_8nfe.api.json) | 8 Euler steps / 8 NFE, `tail_dense`, shift 5, power 1.4 |
 | Base restarted AB2 (4× sweet spot) | [JSON](workflows/moss_base_ab2_24nfe.json) | [JSON](workflows/moss_base_ab2_24nfe.api.json) | `tcfg_15`, 15 steps / 24 NFE (~4.0×) |
-| Base CFG reuse with restarted AB2 (5× eager) | [JSON](workflows/moss_base_ab2_20nfe.json) | [JSON](workflows/moss_base_ab2_20nfe.api.json) | `tcfg_15_reuse20`, 15 steps / 20 NFE (~5.0×) |
+| Base restarted AB2 (speed comparison) | [JSON](workflows/moss_base_ab2_20nfe.json) | [JSON](workflows/moss_base_ab2_20nfe.api.json) | `tcfg_15_reuse20`, 15 steps / 20 NFE (~5.0×) |
 | Base CFG reuse with restarted AB2 (5.3× eager) | — | [JSON](workflows/moss_base_ab2_19nfe.api.json) | `tcfg_15_reuse19`, 15 steps / 19 NFE (~5.3×) |
 | All-in-one Quant LoRA + restarted AB2 | [JSON](workflows/moss_base_quant_lora_ab2_24nfe.json) | — | `MOSSRowW8A16CLIPLoader` + `MOSSQuantLoRADelivery` + `tcfg_15` (24 NFE) |
 | Base Turbo v1 standalone (10 NFE) | [JSON](workflows/moss_base_turbo_10nfe.json) | [JSON](workflows/moss_base_turbo_10nfe.api.json) | 10 steps / 10 NFE (`BasicGuider`, `euler` + `MOSSTailDenseScheduler(tail_power=1.4)`, standalone INT8/BF16 + optional Base style LoRA) |
 | Base Turbo v1 LoRA over Base INT8 (10 NFE) | [JSON](workflows/moss_base_turbo_lora_10nfe.json) | [JSON](workflows/moss_base_turbo_lora_10nfe.api.json) | 10 steps / 10 NFE (`BasicGuider`, `MOSSTailDenseScheduler(tail_power=1.4)`, `MOSSQuantLoRADelivery` `speed` slot + optional Base style LoRA) |
+
+The **v1.3** template requires matching weights, not included here. Select a pre-merged checkpoint in `UNETLoader` and leave `speed` empty, or use stock Base with a v1.3 Split-QKV adapter in `speed` at 1.0. Both use a single positive prompt through `BasicGuider`, without SLG. Style and character adapters run in parallel with the INT8 model.
+
+For custom inference code, [compile_int8.py](compile_int8.py) provides opaque ConvRot-256 and NHD SageAttention operations. Use `int8_linear` and `sage_nhd` in a fixed-shape block, then call `compile_block(block)` to preserve intermediate BF16 rounding. This requires compatible PyTorch, Comfy Kitchen and SageAttention builds and is off in all workflows.
 
 `workflows/moss_base_turbo_10nfe.json` (UI) and `workflows/moss_base_turbo_10nfe.api.json` (API) run the standalone **MOSS-Image-Base Turbo v1** distilled checkpoint (`moss_base_turbo_v1_int8_convrot.safetensors` or `moss_base_turbo_v1_bf16_stochastic.safetensors`) at `1024 × 1024`, 10 steps (`8` for drafts), `BasicGuider` (single positive text encode, no negative prompt), `euler` + `MOSSTailDenseScheduler(steps=10, shift=5.0, tail_power=1.4)` (set `tail_power=1.0` to compare with legacy `simple`), `shift 5.0` with no SLG or guidance pass (`10 NFE` total). Unmodified MOSS-Image-Base style LoRAs attach directly through `MOSSQuantLoRADelivery` (`packed_bf16`) on INT8 or standard `LoraLoaderModelOnly` on BF16. Measured `1024 × 1024` wall time: **RTX 5080 (16 GB)** `2.07 s` bare / `5.18 s` with a style LoRA at 10 steps (`1.91 s` bare at 8 steps) on standalone INT8, or `6.48 s` bare / `6.64 s` styled using `workflows/moss_base_turbo_lora_10nfe.json` with `moss_base_turbo_v1_split_qkv.safetensors`; **RTX 4060 Ti (16 GB)** `5.29 s` bare INT8 (vs `48.89 s` 50-step Base INT8) and `16.46 s` bare / `16.79 s` styled on standalone BF16.
 
@@ -67,7 +80,7 @@ Use the canvas JSONs in the editor and the `.api.json` files with the prompt API
 
 > **Upgrading from OPD v1 (`#3063613`) / Community Merges (`reahoshi`, `kromoss`) / `896×1600`:**
 > OPD v1 (`moss_opd_fast12_v1.safetensors`) is calibrated strictly for `MOSS-Image-SFT` at `CFG 1.0` and can collapse on `MOSS-Image-Base`, community merges (`reahoshi`, `kromoss`), or tall aspect ratios such as `896×1600`.
-> Use the zero-training Base workflows above instead — start with `moss_base_tcfg20.json` (3.0×, safest under strong style LoRAs and merges) or `moss_base_ab2_24nfe.json` / `moss_base_quant_lora_ab2_24nfe.json` (4.0×), which require no distillation LoRA and hold across Base checkpoints and tall aspect ratios.
+> Start with `moss_base_tcfg20.json` on Base. It needs no distillation LoRA.
 
 <p align="center">
   <img src="https://huggingface.co/kefallrain/comfyui-moss-accel/resolve/main/assets/01-workflow-architecture-en.png" alt="Two-pass workflow" width="880">

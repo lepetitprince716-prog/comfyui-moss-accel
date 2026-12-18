@@ -61,18 +61,18 @@
     },
     {
       "id": 2,
-      "type": "LoraLoaderModelOnly",
+      "type": "MOSSQuantLoRADelivery",
       "pos": [
         900,
         620
       ],
       "size": [
-        320,
-        82
+        340,
+        226
       ],
       "flags": {},
       "order": 1,
-      "mode": 4,
+      "mode": 0,
       "inputs": [
         {
           "localized_name": "model",
@@ -81,22 +81,68 @@
           "link": 1
         },
         {
-          "localized_name": "lora_name",
-          "name": "lora_name",
+          "localized_name": "style",
+          "name": "style",
           "type": "COMBO",
           "link": null,
           "widget": {
-            "name": "lora_name"
+            "name": "style"
           }
         },
         {
-          "localized_name": "strength_model",
-          "name": "strength_model",
+          "localized_name": "style_strength",
+          "name": "style_strength",
           "type": "FLOAT",
           "link": null,
           "widget": {
-            "name": "strength_model"
+            "name": "style_strength"
           }
+        },
+        {
+          "localized_name": "speed",
+          "name": "speed",
+          "type": "COMBO",
+          "link": null,
+          "widget": {
+            "name": "speed"
+          }
+        },
+        {
+          "localized_name": "speed_strength",
+          "name": "speed_strength",
+          "type": "FLOAT",
+          "link": null,
+          "widget": {
+            "name": "speed_strength"
+          }
+        },
+        {
+          "localized_name": "character",
+          "name": "character",
+          "type": "COMBO",
+          "link": null,
+          "widget": {
+            "name": "character"
+          }
+        },
+        {
+          "localized_name": "character_strength",
+          "name": "character_strength",
+          "type": "FLOAT",
+          "link": null,
+          "widget": {
+            "name": "character_strength"
+          }
+        },
+        {
+          "localized_name": "mode",
+          "name": "mode",
+          "type": "COMBO",
+          "link": null,
+          "widget": {
+            "name": "mode"
+          },
+          "shape": 7
         }
       ],
       "outputs": [
@@ -109,17 +155,27 @@
           ]
         }
       ],
-      "title": "Optional Base Style LoRA (bypassed)",
+      "title": "Optional Base Style LoRA (INT8-safe parallel)",
       "properties": {
-        "Node name for S&R": "LoraLoaderModelOnly"
+        "Node name for S&R": "MOSSQuantLoRADelivery"
       },
       "widgets_values": [
-        "style_lora.safetensors",
-        0.95
+        "(none)",
+        1.0,
+        "(none)",
+        1.0,
+        "(none)",
+        1.0,
+        "packed_bf16"
       ],
       "widgets_values_named": {
-        "lora_name": "style_lora.safetensors",
-        "strength_model": 0.95
+        "style": "(none)",
+        "style_strength": 1.0,
+        "speed": "(none)",
+        "speed_strength": 1.0,
+        "character": "(none)",
+        "character_strength": 1.0,
+        "mode": "packed_bf16"
       }
     },
     {
@@ -621,7 +677,7 @@
           ]
         }
       ],
-      "title": "MOSS Accelerate (tcfg_20, 33 NFE)",
+      "title": "Training-free reference: tcfg_20 (33 NFE)",
       "properties": {
         "Node name for S&R": "MOSSImageAccelerate"
       },
@@ -869,15 +925,15 @@
       "mode": 0,
       "inputs": [],
       "outputs": [],
-      "title": "Quick Guide",
+      "title": "Training-free reference: tcfg_20 (33 NFE)",
       "properties": {
         "cwc_role": "guide"
       },
       "widgets_values": [
-        "# MOSS-Image-Base tcfg_20 (3.0x Zero-Training · 20 steps / 33 NFE)\n\n**Best for:** strongest composition stability under heavy style LoRAs, community merges (e.g. `reahoshi`, `kromoss`), and tall/wide aspect ratios (e.g. `896x1600`).\n\n**How to use:**\n1. Pick your local filenames in `UNETLoader`, `MOSSRowW8A16CLIPLoader`, and `VAELoader`.\n2. Optional: select **Optional Base Style LoRA** and press `Ctrl+B` to un-bypass.\n3. Want faster? Try `moss_base_ab2_24nfe.json` (4.0x) or `moss_base_ab2_20nfe.json` (5.0x)."
+        "# Base • Training-free reference\n\n20 Euler steps: 13 full CFG + 7 positive-only (33 NFE). No speed LoRA required.\n\nSelect the Base INT8 model, Row-W8A16 text encoder and FLUX.2 VAE. For a style or character LoRA, use the corresponding slot in **MOSS Quant LoRA Delivery**. Leave **speed** empty.\n\nKeep the same seed, resolution and prompt when comparing details such as hands and lettering."
       ],
       "widgets_values_named": {
-        "text": "# MOSS-Image-Base tcfg_20 (3.0x Zero-Training · 20 steps / 33 NFE)\n\n**Best for:** strongest composition stability under heavy style LoRAs, community merges (e.g. `reahoshi`, `kromoss`), and tall/wide aspect ratios (e.g. `896x1600`).\n\n**How to use:**\n1. Pick your local filenames in `UNETLoader`, `MOSSRowW8A16CLIPLoader`, and `VAELoader`.\n2. Optional: select **Optional Base Style LoRA** and press `Ctrl+B` to un-bypass.\n3. Want faster? Try `moss_base_ab2_24nfe.json` (4.0x) or `moss_base_ab2_20nfe.json` (5.0x)."
+        "text": "# Base • Training-free reference\n\n20 Euler steps: 13 full CFG + 7 positive-only (33 NFE). No speed LoRA required.\n\nSelect the Base INT8 model, Row-W8A16 text encoder and FLUX.2 VAE. For a style or character LoRA, use the corresponding slot in **MOSS Quant LoRA Delivery**. Leave **speed** empty.\n\nKeep the same seed, resolution and prompt when comparing details such as hands and lettering."
       },
       "color": "#432",
       "bgcolor": "#653"

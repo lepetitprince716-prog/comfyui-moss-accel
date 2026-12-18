@@ -108,7 +108,7 @@
     },
     "class_type": "MOSSImageAccelerate",
     "_meta": {
-      "title": "MOSS Accelerate (tcfg_20, 33 NFE)"
+      "title": "Training-free reference: tcfg_20 (33 NFE)"
     }
   },
   "11": {

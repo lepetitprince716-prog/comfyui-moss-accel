@@ -61,18 +61,18 @@
     },
     {
       "id": 2,
-      "type": "LoraLoaderModelOnly",
+      "type": "MOSSQuantLoRADelivery",
       "pos": [
         900,
         620
       ],
       "size": [
-        320,
-        82
+        340,
+        226
       ],
       "flags": {},
       "order": 1,
-      "mode": 4,
+      "mode": 0,
       "inputs": [
         {
           "localized_name": "model",
@@ -81,22 +81,68 @@
           "link": 1
         },
         {
-          "localized_name": "lora_name",
-          "name": "lora_name",
+          "localized_name": "style",
+          "name": "style",
           "type": "COMBO",
           "link": null,
           "widget": {
-            "name": "lora_name"
+            "name": "style"
           }
         },
         {
-          "localized_name": "strength_model",
-          "name": "strength_model",
+          "localized_name": "style_strength",
+          "name": "style_strength",
           "type": "FLOAT",
           "link": null,
           "widget": {
-            "name": "strength_model"
+            "name": "style_strength"
           }
+        },
+        {
+          "localized_name": "speed",
+          "name": "speed",
+          "type": "COMBO",
+          "link": null,
+          "widget": {
+            "name": "speed"
+          }
+        },
+        {
+          "localized_name": "speed_strength",
+          "name": "speed_strength",
+          "type": "FLOAT",
+          "link": null,
+          "widget": {
+            "name": "speed_strength"
+          }
+        },
+        {
+          "localized_name": "character",
+          "name": "character",
+          "type": "COMBO",
+          "link": null,
+          "widget": {
+            "name": "character"
+          }
+        },
+        {
+          "localized_name": "character_strength",
+          "name": "character_strength",
+          "type": "FLOAT",
+          "link": null,
+          "widget": {
+            "name": "character_strength"
+          }
+        },
+        {
+          "localized_name": "mode",
+          "name": "mode",
+          "type": "COMBO",
+          "link": null,
+          "widget": {
+            "name": "mode"
+          },
+          "shape": 7
         }
       ],
       "outputs": [
@@ -109,17 +155,27 @@
           ]
         }
       ],
-      "title": "Optional Base Style LoRA (bypassed)",
+      "title": "Optional Base Style LoRA (INT8-safe parallel)",
       "properties": {
-        "Node name for S&R": "LoraLoaderModelOnly"
+        "Node name for S&R": "MOSSQuantLoRADelivery"
       },
       "widgets_values": [
-        "style_lora.safetensors",
-        0.95
+        "(none)",
+        1.0,
+        "(none)",
+        1.0,
+        "(none)",
+        1.0,
+        "packed_bf16"
       ],
       "widgets_values_named": {
-        "lora_name": "style_lora.safetensors",
-        "strength_model": 0.95
+        "style": "(none)",
+        "style_strength": 1.0,
+        "speed": "(none)",
+        "speed_strength": 1.0,
+        "character": "(none)",
+        "character_strength": 1.0,
+        "mode": "packed_bf16"
       }
     },
     {
@@ -621,7 +677,7 @@
           ]
         }
       ],
-      "title": "MOSS Accelerate (tcfg_15_reuse20, 20 NFE)",
+      "title": "Speed comparison: restarted AB2 (20 NFE)",
       "properties": {
         "Node name for S&R": "MOSSImageAccelerate"
       },
@@ -1057,15 +1113,15 @@
       "mode": 0,
       "inputs": [],
       "outputs": [],
-      "title": "Quick Guide",
+      "title": "Speed comparison: restarted AB2 (20 NFE)",
       "properties": {
         "cwc_role": "guide"
       },
       "widgets_values": [
-        "# MOSS-Image-Base Restarted AB2 + CFG Reuse (5.0x Eager / 11.4x Compiled · 20 NFE)\n\n**Fastest zero-training recipe:** front-anchored v-space CFG reuse (`FFCFCFCCFNNNNNN`, 20 NFE) with `MOSSPinnedTCFGScheduler` and `MOSSRestartedAB2Sampler`.\n\n**Notes:**\n- Built-in preset ignores the `warmup`/`pattern`/`skip_mode`/`cache_space` widgets (those only apply when `preset=custom`).\n- Step back to `moss_base_ab2_24nfe.json` (24 NFE) or `moss_base_tcfg20.json` (33 NFE) if a heavy style LoRA drifts."
+        "# Base • Speed comparison\n\n15 steps: 5 full CFG + 4 guidance reuse + 6 unguided AB2 (20 NFE). The preset controls the reuse pattern.\n\nCheck hands and lettering at full resolution. For a fidelity comparison, use **moss_base_tcfg20.json** at the same seed.\n\nOptional style and character adapters use parallel residuals. Leave **speed** empty."
       ],
       "widgets_values_named": {
-        "text": "# MOSS-Image-Base Restarted AB2 + CFG Reuse (5.0x Eager / 11.4x Compiled · 20 NFE)\n\n**Fastest zero-training recipe:** front-anchored v-space CFG reuse (`FFCFCFCCFNNNNNN`, 20 NFE) with `MOSSPinnedTCFGScheduler` and `MOSSRestartedAB2Sampler`.\n\n**Notes:**\n- Built-in preset ignores the `warmup`/`pattern`/`skip_mode`/`cache_space` widgets (those only apply when `preset=custom`).\n- Step back to `moss_base_ab2_24nfe.json` (24 NFE) or `moss_base_tcfg20.json` (33 NFE) if a heavy style LoRA drifts."
+        "text": "# Base • Speed comparison\n\n15 steps: 5 full CFG + 4 guidance reuse + 6 unguided AB2 (20 NFE). The preset controls the reuse pattern.\n\nCheck hands and lettering at full resolution. For a fidelity comparison, use **moss_base_tcfg20.json** at the same seed.\n\nOptional style and character adapters use parallel residuals. Leave **speed** empty."
       },
       "color": "#432",
       "bgcolor": "#653"

@@ -9,9 +9,11 @@ Provides two production loaders designed for consumer 8-16 GB GPUs:
 from __future__ import annotations
 
 import json
+import math
+import os
 import pathlib
 import struct
-from typing import Any
+from typing import Any, BinaryIO
 
 import torch
 import torch.nn as nn
@@ -26,38 +28,66 @@ _DTYPE_MAP = {
     "I32": torch.int32,
     "I64": torch.int64,
 }
+# Packed and FP8 checkpoints are inspected here but loaded by ComfyUI.
+_BITS = {name: dtype.itemsize * 8 for name, dtype in _DTYPE_MAP.items()}
+_BITS.update(F4=4, F8_E4M3=8, F8_E5M2=8, F8_E8M0=8, BOOL=8, I16=16, U16=16, U32=32, U64=64, F64=64)
+
+
+def _read_header(fh: BinaryIO) -> tuple[dict[str, Any], int]:
+    raw = fh.read(8)
+    if len(raw) != 8:
+        raise EOFError("Truncated safetensors header length")
+    (size,) = struct.unpack("<Q", raw)
+    if not 0 < size <= 100_000_000:
+        raise ValueError(f"Invalid safetensors header size: {size}")
+    base = 8 + size
+    payload = os.fstat(fh.fileno()).st_size - base
+    if payload < 0:
+        raise EOFError("Truncated safetensors JSON header")
+    header = json.loads(fh.read(size).decode("utf-8"))
+    if not isinstance(header, dict) or not isinstance(header.get("__metadata__", {}), dict):
+        raise ValueError("Invalid safetensors header")
+    spans = []
+    for key, entry in header.items():
+        if key == "__metadata__":
+            continue
+        if not isinstance(entry, dict):
+            raise ValueError(f"Invalid tensor descriptor: {key}")
+        shape, offsets, dtype = entry.get("shape"), entry.get("data_offsets"), entry.get("dtype")
+        if (not isinstance(dtype, str) or dtype not in _BITS
+                or not isinstance(shape, list) or any(type(n) is not int or n < 0 for n in shape)
+                or not isinstance(offsets, list) or len(offsets) != 2 or any(type(n) is not int for n in offsets)):
+            raise ValueError(f"Invalid tensor descriptor: {key}")
+        start, end = offsets
+        if not 0 <= start <= end <= payload or (end - start) * 8 != math.prod(shape) * _BITS[dtype]:
+            raise ValueError(f"Invalid tensor payload size or offsets: {key}")
+        spans.append((start, end))
+    cursor = 0
+    for start, end in sorted(spans):
+        if start != cursor:
+            raise ValueError("Gap or overlap in safetensors payload")
+        cursor = end
+    if cursor != payload:
+        raise ValueError("Trailing bytes in safetensors payload")
+    return header, base
 
 
 def read_safetensors_header(path: str | pathlib.Path) -> tuple[dict[str, Any], int]:
     """Read only the JSON header of a safetensors file without mapping or loading tensor payloads."""
     with open(path, "rb") as fh:
-        raw_len = fh.read(8)
-        if len(raw_len) != 8:
-            raise EOFError(f"Truncated safetensors header length in {path}")
-        (hdr_len,) = struct.unpack("<Q", raw_len)
-        raw_hdr = fh.read(hdr_len)
-        if len(raw_hdr) != hdr_len:
-            raise EOFError(f"Truncated safetensors JSON header in {path}")
-        return json.loads(raw_hdr.decode("utf-8")), 8 + hdr_len
+        return _read_header(fh)
 
 
 class SafetensorsStreamReader:
     """Zero-mmap safetensors reader using plain file seek + readinto into pre-allocated CPU tensors."""
 
     def __init__(self, path: str | pathlib.Path):
-        self._path = pathlib.Path(path)
-        self._f = open(self._path, "rb", buffering=8 * 1024 * 1024)
-        raw_len = self._f.read(8)
-        if len(raw_len) != 8:
+        self._f = open(path, "rb", buffering=8 * 1024 * 1024)
+        try:
+            self.header, self.data_base = _read_header(self._f)
+        except BaseException:
             self._f.close()
-            raise EOFError(f"Truncated safetensors header length in {self._path}")
-        (hdr_len,) = struct.unpack("<Q", raw_len)
-        raw_hdr = self._f.read(hdr_len)
-        if len(raw_hdr) != hdr_len:
-            self._f.close()
-            raise EOFError(f"Truncated safetensors JSON header in {self._path}")
-        self.header: dict[str, Any] = json.loads(raw_hdr.decode("utf-8"))
-        self.data_base = 8 + hdr_len
+            raise
 
     def __enter__(self) -> SafetensorsStreamReader:
         return self
@@ -75,12 +105,14 @@ class SafetensorsStreamReader:
     def get_tensor(self, key: str, device: str | torch.device = "cpu") -> torch.Tensor:
         entry = self.header[key]
         s_off, e_off = entry["data_offsets"]
-        dt = _DTYPE_MAP[entry["dtype"]]
+        dt = _DTYPE_MAP.get(entry["dtype"])
+        if dt is None:
+            raise ValueError(f"Unsupported streaming dtype for {key}: {entry['dtype']}")
         t = torch.empty(list(entry["shape"]), dtype=dt, device="cpu")
         total = e_off - s_off
         if total > 0:
             self._f.seek(self.data_base + s_off)
-            mv = memoryview(t.view(torch.uint8).reshape(-1).numpy())
+            mv = memoryview(t.reshape(-1).view(torch.uint8).numpy())
             pos = 0
             try:
                 while pos < total:
@@ -93,6 +125,15 @@ class SafetensorsStreamReader:
         if str(device) != "cpu":
             t = t.to(device=device)
         return t
+
+
+def _validate_rows(qweight: torch.Tensor, scale: torch.Tensor) -> None:
+    if qweight.dtype != torch.int8 or qweight.ndim != 2:
+        raise ValueError("Expected a 2D INT8 weight")
+    if not scale.is_floating_point() or scale.shape != (qweight.shape[0], 1):
+        raise ValueError("Expected floating-point scale with shape [rows, 1]")
+    if not (torch.isfinite(scale) & (scale > 0)).all():
+        raise ValueError("Expected finite, positive row scales")
 
 
 class RowW8A16Linear(nn.Module):
@@ -109,6 +150,7 @@ class RowW8A16Linear(nn.Module):
         bias: torch.Tensor | None = None,
     ):
         super().__init__()
+        _validate_rows(qweight, scale)
         self.out_features, self.in_features = qweight.shape
         self.qweight = nn.Parameter(qweight, requires_grad=False)
         self.scale = nn.Parameter(scale, requires_grad=False)
@@ -139,6 +181,7 @@ class RowW8A16Embedding(nn.Module):
 
     def __init__(self, qweight: torch.Tensor, scale: torch.Tensor):
         super().__init__()
+        _validate_rows(qweight, scale)
         self.qweight = nn.Parameter(qweight, requires_grad=False)
         self.scale = nn.Parameter(scale, requires_grad=False)
 
@@ -165,6 +208,9 @@ def _assign_leaf_tensor(root_mod: nn.Module, rel_key: str, tensor: torch.Tensor)
     for part in parts[:-1]:
         parent = getattr(parent, part)
     attr = parts[-1]
+    # Scaled INT8 weights were already consumed by the quantized module swap.
+    if attr == "weight" and tensor.dtype == torch.int8:
+        raise ValueError(f"Missing {rel_key}_scale for INT8 projection")
     if attr in parent._buffers:
         parent._buffers[attr] = tensor
     else:
@@ -194,6 +240,7 @@ def load_row_w8a16_clip(clip_name: str):
     with contextlib.ExitStack() as stack:
         if aimdo_enabled:
             # ComfyUI v0.46+ aimdo path: file-backed ModelMMAP + TensorFileSlice (~0 GB CPU commit).
+            read_safetensors_header(ckpt_path)
             sd = comfy.utils.load_torch_file(ckpt_path)
             all_keys = set(sd.keys())
             try:

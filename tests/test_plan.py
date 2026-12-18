@@ -25,8 +25,7 @@ def flow_schedule(steps, shift=5.0):
     return [shift * t / (1 + (shift - 1) * t) for t in ts] + [0.0]
 
 
-# Reviewed by hand against the rules in plan_steps: warmup head full, last step full,
-# no skip on the second-to-last step, the pattern repeating in between.
+# Full warmup and final step, no skip on the penultimate step.
 EXPECTED = {
     ("light", 25): "FFFFFFFFCFCFCFCFCFCFCFCFF",
     ("balanced", 25): "FFFFFFFFCCFCCFCCFCCFCCFCF",
@@ -611,6 +610,16 @@ class Tcfg15ReusePlanTest(unittest.TestCase):
 
 
 class PinnedSigmasTest(unittest.TestCase):
+    def test_tcfg_regime_follows_the_plan_when_sigma_is_pinned_early(self):
+        sigmas = plan.pinned_tcfg_sigmas(15, 8)
+        for preset in ("tcfg_15", "tcfg_15_reuse20", "tcfg_15_reuse19"):
+            cursor = plan.Cursor(sigmas, plan.plan_steps(15, plan.PRESETS[preset]))
+            guided = []
+            for sigma in sigmas[:-1]:
+                cursor.advance(sigma)
+                guided.append(cursor.tcfg_guided)
+            self.assertEqual(guided, [True] * 9 + [False] * 6, preset)
+
     def test_default_15_step_pins_cutoff_and_strictly_descends(self):
         s = plan.pinned_tcfg_sigmas(15, 9, 0.701, 5.0)
         self.assertEqual(len(s), 16)

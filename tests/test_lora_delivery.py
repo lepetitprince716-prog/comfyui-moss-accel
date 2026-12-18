@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 import importlib.util
+from itertools import count
 from pathlib import Path
 import sys
 import tempfile
@@ -24,6 +25,10 @@ if HAS_DEPS:
     delivery = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = delivery
     spec.loader.exec_module(delivery)
+
+
+CUDA_TRITON = (HAS_DEPS and delivery.triton and torch.version.cuda
+               and torch.cuda.is_available() and torch.cuda.get_device_capability()[0] >= 8)
 
 
 def sliced_factors(prefix=""):
@@ -52,6 +57,7 @@ class LoRADeliveryTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.path = Path(temp.name) / "adapter.safetensors"
+        self.file_ids = count()
         self.module = torch.nn.Module()
         self.module.qkv = torch.nn.Linear(4, 6, bias=False)
         self.patcher = SimpleNamespace(model=self.module)
@@ -61,8 +67,10 @@ class LoRADeliveryTest(unittest.TestCase):
         self.x = torch.tensor([[[2., -1., 3., 1.], [-2., 1., 0., 1.]]])
 
     def terms(self, strength):
-        save_file(self.tensors, self.path)
-        return delivery.read_terms(self.path, "style", strength, self.keymap, self.shapes)
+        # Previously returned factors may still map their file on Windows.
+        path = self.path.with_stem(f"adapter-{next(self.file_ids)}")
+        save_file(self.tensors, path)
+        return delivery.read_terms(path, "style", strength, self.keymap, self.shapes)
 
     def add_down(self, linear):
         self.module.block = torch.nn.Module()
@@ -92,6 +100,240 @@ class LoRADeliveryTest(unittest.TestCase):
         swapped.inject(self.patcher)
         self.assertTrue(torch.equal(self.module.qkv(self.x), original))
         swapped.eject(self.patcher)
+
+    def test_unknown_projection_without_a_force_attribute_uses_forward(self):
+        layer = self.module.qkv
+        original = layer(self.x)
+        hooks = delivery.Hooks({"qkv": self.terms(.25)["qkv"]})
+        hooks.inject(self.patcher)
+        try:
+            self.assertIs(layer.comfy_force_forward, True)
+            self.assertFalse(torch.equal(original, layer(self.x)))
+            self.assertEqual(hooks.called, {"qkv"})
+        finally:
+            hooks.eject(self.patcher)
+        self.assertNotIn("comfy_force_forward", vars(layer))
+
+    def test_situ_tables_preserve_each_bf16_rounding(self):
+        bits = torch.arange(65536)
+        x = bits.to(torch.int16).view(torch.bfloat16)
+        finite = bits[x.isfinite()]
+        other = finite.roll(127)
+        h, g = x[finite], x[other]
+        hidden, gate = delivery._situ_tables(x.device)
+        expected = (4 * torch.tanh(g / 4) * torch.sigmoid(g)) * (25 * torch.tanh(h / 25))
+        actual = (gate[other].float() * hidden[finite].float()).bfloat16()
+        self.assertTrue(torch.equal(actual.view(torch.int16), expected.view(torch.int16)))
+
+    @unittest.skipUnless(CUDA_TRITON, "requires CUDA BF16 and Triton")
+    def test_situ_kernel_matches_eager_bf16(self):
+        tables = {}
+        with torch.inference_mode():
+            for width in (65, 8192):
+                y = torch.randn(2, 7, width * 2, device="cuda", dtype=torch.bfloat16) * 8
+                h, g = y.chunk(2, dim=-1)
+                expected = (4 * torch.tanh(g / 4) * torch.sigmoid(g)) * (25 * torch.tanh(h / 25))
+                actual = delivery._situ(y, tables)
+                self.assertTrue(torch.equal(actual.view(torch.int16), expected.view(torch.int16)))
+                self.assertEqual(list(tables), [y.device])
+
+    def test_lokr_dense_oracle_full_and_split(self):
+        rng = torch.Generator().manual_seed(71)
+
+        def matrix(*shape):
+            return torch.randint(-2, 3, shape, generator=rng).float()
+
+        for factor, split in ((4, False), (8, True), (16, False)):
+            rows, cols = 3 * factor * 2, factor * 3
+            length = rows // 3 if split else rows
+            start = length if split else 0
+            w1 = matrix(factor, factor if split else factor // 2)
+            w2 = matrix(length // factor, cols // w1.shape[1])
+            self.keymap = {"k": ("qkv.weight", (0, start, length)) if split else "qkv.weight"}
+            self.shapes = {"qkv.weight": (rows, cols)}
+            self.tensors = {"k.lokr_w1": w1, "k.lokr_w2": w2, "lora_te1_x.lokr_w2_a": matrix(1)}
+            if split:
+                self.tensors["k.alpha"] = torch.tensor(37.)
+            with self.assertLogs(delivery.__name__, "WARNING"):
+                terms = self.terms(-.5)["qkv"]
+            x = matrix(2, 3, cols)
+            base = matrix(2, 3, rows)
+            expected = base.clone()
+            expected[..., start:start + length] -= .5 * F.linear(x, torch.kron(w1, w2))
+            for branch in (delivery.Residual, delivery.PackedResidual, delivery.AddmmPackedResidual):
+                with self.subTest(factor=factor, branch=branch), patch.object(
+                        torch, "kron", side_effect=AssertionError("dense adapter")):
+                    dtype = torch.float32 if branch is delivery.Residual else torch.bfloat16
+                    result = branch(terms)(None, (x.to(dtype),), base.clone().to(dtype))
+                    torch.testing.assert_close(result.float(), expected, rtol=0, atol=0)
+
+    def test_lokr_invalid_factors_and_slices(self):
+        valid = {"q.lokr_w1": torch.ones(2, 2), "q.lokr_w2": torch.ones(1, 2)}
+        for key, value, error in (
+            ("q.lokr_w1", None, "incomplete LoKr"),
+            ("q.lokr_w2", None, "incomplete LoKr"),
+            ("q.lokr_w1_a", torch.ones(2, 1), "unsupported LoKr"),
+            ("q.lokr_w2_a", torch.ones(1, 2), "unsupported LoKr"),
+            ("q.lokr_w1", torch.ones(1, 2, 2), "bad linear"),
+            ("q.lokr_w2", torch.ones(2), "bad linear"),
+            ("q.lokr_w1", torch.ones(3, 2), "bad linear"),
+            ("q.lokr_w2", torch.ones(1, 3), "bad linear"),
+            ("q.lokr_w1", torch.ones(2, 2).long(), "bad linear"),
+            ("q.lokr_w2", torch.full((1, 2), float("nan")), "nonfinite LoKr"),
+            ("q.alpha", torch.tensor(float("inf")), "nonfinite LoKr"),
+            ("q.alpha", torch.ones(2), "real scalar"),
+        ):
+            with self.subTest(key=key, error=error):
+                self.tensors = valid.copy()
+                if value is None:
+                    del self.tensors[key]
+                else:
+                    self.tensors[key] = value
+                with self.assertRaisesRegex(ValueError, error):
+                    self.terms(1.)
+        self.tensors = valid
+        for offset in ((1, 0, 2), (0, -1, 2), (0, 5, 2)):
+            self.keymap["q"] = ("qkv.weight", offset)
+            with self.assertRaisesRegex(ValueError, "bad linear"):
+                self.terms(1.)
+
+    def test_mixed_stack_disjoint_and_overlapping(self):
+        w1 = torch.tensor([[1., -1.], [2., 1.]])
+        w2 = torch.tensor([[.5, 1.]])
+        delta = F.linear(self.x, torch.kron(w1, w2))
+        speed = replace(self.terms(.25)["qkv"][0], slot="speed", start=2)
+        for overlap in (False, True):
+            self.tensors = {"q.lokr_w1": w1, "q.lokr_w2": w2}
+            style, = self.terms(-.5)["qkv"]
+            other = replace(style, start=2 if overlap else 4, scale=.25, slot="character")
+            expected = torch.zeros(1, 2, 6)
+            expected[..., :2] -= .5 * delta
+            expected[..., 2:4] += speed.scale * F.linear(self.x, speed.b @ speed.a)
+            expected[..., other.start:other.start + 2] += .25 * delta
+            for branch in (delivery.Residual, delivery.PackedResidual, delivery.AddmmPackedResidual):
+                for dtype in (torch.bfloat16, torch.float32):
+                    with self.subTest(branch=branch, overlap=overlap, dtype=dtype):
+                        layer = self.module.qkv.to(dtype).requires_grad_(False)
+                        layer.weight.zero_()
+                        weight = layer.weight.clone()
+                        hooks = delivery.Hooks({"qkv": [style, speed, other]}, branch)
+                        hooks.inject(self.patcher)
+                        try:
+                            x = self.x.to(dtype)
+                            torch.testing.assert_close(layer(x).float(), expected, rtol=0, atol=0)
+                            residual = hooks.active[0][1]
+                            if branch is not delivery.Residual:
+                                # LoRA and LoKr write in separate passes, even on the same slice.
+                                self.assertTrue(residual._disjoint)
+                                base = torch.zeros_like(expected, dtype=dtype)
+                                got = residual(None, (x,), base)
+                                self.assertEqual(got is base, dtype == torch.bfloat16)
+                                torch.testing.assert_close(got.float(), expected, rtol=0, atol=0)
+                        finally:
+                            hooks.eject(self.patcher)
+                        self.assertFalse(layer._forward_hooks)
+                        self.assertTrue(torch.equal(layer.weight, weight))
+                        if branch is not delivery.Residual:
+                            self.assertFalse(residual.lokr)
+
+    def test_fused_lora_over_split_lokr_and_repeated_lokr(self):
+        x = self.x.bfloat16()
+        base = torch.ones(1, 2, 6, dtype=x.dtype)
+        full = delivery.Term("speed", "full", torch.ones(1, 4), torch.ones(6, 1), .5, 0)
+        split = [delivery.Term("style", str(i), torch.eye(2), torch.ones(1, 2), -.25, i, True)
+                 for i in (0, 2, 4)]
+        for terms, reuse in (([full, *split], True), ([*split, split[0]], False)):
+            ref = delivery.Residual(terms)(None, (x,), base)
+            live = base.clone()
+            got = delivery.PackedResidual(terms)(None, (x,), live)
+            self.assertEqual(got is live, reuse)
+            self.assertTrue(torch.equal(got, ref))
+
+    @unittest.skipUnless(CUDA_TRITON, "requires CUDA BF16 and Triton")
+    def test_lokr_axis_add_odd_tokens_strided_slice(self):
+        with torch.inference_mode():
+            def rand(*shape):
+                return torch.randn(*shape, device="cuda", dtype=torch.bfloat16)
+
+            for batch, tokens in ((1, 5), (2, 3)):
+                with self.subTest(batch=batch):
+                    x, w1, w2 = rand(batch, tokens, 512), rand(8, 8), rand(128, 64)
+                    dst = rand(batch, tokens, 3072)
+                    ref = dst.clone()
+                    ref[..., 1024:2048].add_(delivery._lokr(x, w1, w2))
+                    delivery._lokr_add(x, w1, w2, dst[..., 1024:2048])
+                    torch.testing.assert_close(dst, ref, rtol=0, atol=0)
+
+                    terms = [delivery.Term("speed", "full", rand(16, 512), rand(3072, 16), 1., 0)]
+                    terms.extend(delivery.Term("style", str(i), w1, w2, -.5, i, True)
+                                 for i in (0, 1024, 2048))
+                    packed = delivery.PackedResidual(terms)
+                    expected = packed.wide(x, dst).bfloat16()
+                    got = packed(None, (x,), dst)
+                    self.assertIs(got, dst)
+                    torch.testing.assert_close(got, expected, rtol=0, atol=0)
+
+    @unittest.skipUnless(CUDA_TRITON, "requires CUDA BF16 and Triton")
+    def test_joint_lokr_rank_slices_and_tile_tails(self):
+        rng = torch.Generator(device="cuda").manual_seed(71)
+
+        def rand(*shape):
+            return torch.randn(*shape, generator=rng, device="cuda", dtype=torch.bfloat16)
+
+        def dyadic(*shape, limit=3, divisor=2):
+            # Keep dots reduced by different kernels exact in FP32, not in BF16.
+            # In integer units W2 then W1 is bounded by 2048*3*16*8*15,
+            # and down then fused up by 3072*3*3*64*9 (both < 2**24).
+            return torch.randint(-limit, limit + 1, shape, generator=rng,
+                                 device="cuda", dtype=torch.bfloat16) / divisor
+
+        # (W2 input, W2 output, LoKr slices, LoRA projections, packed rank per projection)
+        for k, n, slices, projections, rank in (
+            (65, 128, 3, 3, 13), (384, 384, 3, 3, 64), (384, 384, 3, 3, 256),
+            (384, 384, 3, 1, 768), (384, 2048, 1, 1, 256), (1024, 384, 1, 1, 256),
+            (2048, 1024, 1, 1, 256),
+        ):
+            with self.subTest(k=k, n=n, rank=rank), torch.inference_mode():
+                x = dyadic(2, 9, 8 * k)
+                dst = rand(2, 9, slices * 8 * n)
+                width = dst.shape[-1] // projections
+                # Larger ranks use the same F.linear in both paths.
+                lora = dyadic if rank <= 64 else rand
+                terms = [delivery.Term("speed", str(i), lora(rank, 8 * k), lora(width, rank), -.75, i * width)
+                         for i in range(projections)]
+                terms.extend(delivery.Term("style", str(i), dyadic(8, 8), dyadic(k, n, limit=16, divisor=8).T,
+                                           .625, i * 8 * n, True)
+                             for i in range(slices))
+                packed = delivery.PackedResidual(terms)
+                expected = packed.wide(x, dst).bfloat16()
+                with patch.object(F, "linear", wraps=F.linear) as linear:
+                    got = packed(None, (x,), dst)
+                # Only the packed down projection and, for large ranks, the up projections.
+                self.assertEqual(linear.call_count, 1 if rank <= 64 else 1 + projections)
+                self.assertIs(got, dst)
+                torch.testing.assert_close(got, expected, rtol=0, atol=0)
+
+    def test_nested_lokr_and_lora_hooks_restore_gate_in_lifo_order(self):
+        down = self.add_down(torch.nn.Linear(4, 6, bias=False))
+        down.comfy_force_forward = None
+        name = "block.proj.ffn_down"
+        original = down(self.x)
+        inner = delivery.Hooks({name: self.terms(.25)["qkv"]})
+        self.tensors = {"q.lokr_w1": torch.eye(2), "q.lokr_w2": torch.ones(1, 2)}
+        outer = delivery.Hooks({name: self.terms(-.5)["qkv"]}, delivery.PackedResidual)
+        self.addCleanup(outer.eject, self.patcher)
+        self.addCleanup(inner.eject, self.patcher)
+        outer.inject(self.patcher)
+        first = down(self.x)
+        self.assertFalse(torch.equal(first, original))
+        inner.inject(self.patcher)
+        self.assertFalse(torch.equal(down(self.x), first))
+        inner.eject(self.patcher)
+        self.assertIs(down.comfy_force_forward, True)
+        self.assertTrue(torch.equal(down(self.x), first))
+        outer.eject(self.patcher)
+        self.assertIsNone(down.comfy_force_forward)
+        self.assertTrue(torch.equal(down(self.x), original))
 
     def test_unmatched_and_incomplete_are_not_silent(self):
         self.keymap.pop("v")
@@ -412,8 +654,11 @@ class LoRADeliveryComfyTest(unittest.TestCase):
             self.assertEqual((kind, options["default"], options["min"], options["max"], options["step"]),
                              ("FLOAT", 1., -10., 10., .001))
         _, mode = schema["optional"]["mode"]
-        self.assertEqual(mode["options"], ["reference_fp32", "packed_bf16", "packed_bf16_addmm"])
+        self.assertEqual(mode["options"], ["reference_fp32", "packed_bf16", "packed_bf16_addmm", "fast_convrot_bake"])
         self.assertEqual(mode["default"], "reference_fp32")
+        _, backup = schema["optional"]["backup_device"]
+        self.assertEqual(backup["options"], ["gpu", "cpu_pinned"])
+        self.assertEqual(backup["default"], "gpu")
 
         clone = object()
         with patch("folder_paths.get_full_path_or_raise") as resolve:
@@ -421,6 +666,45 @@ class LoRADeliveryComfyTest(unittest.TestCase):
         resolve.assert_not_called()
         self.assertIsInstance(result, io.NodeOutput)
         self.assertEqual(result.result, (clone,))
+
+    def test_v3_node_mixes_lokr_style_and_lora_speed(self):
+        from comfy import ops
+        from comfy.quant_ops import QUANT_ALGOS, QuantizedTensor
+        import nodes
+
+        model = make_model()
+        proj = model.model.diffusion_model.layers[0].proj
+        dense = proj["ffn_down"].weight.detach()
+        rows, cols = dense.shape
+        layout = QUANT_ALGOS["int8_tensorwise"]["comfy_tensor_layout"]
+        quant = QuantizedTensor.from_float(dense, layout, per_channel=True, convrot=True, convrot_groupsize=64)
+        linear = ops.mixed_precision_ops(compute_dtype=torch.float32).Linear(cols, rows, bias=False)
+        linear.quant_format, linear.layout_type = "int8_tensorwise", layout
+        linear.weight = torch.nn.Parameter(quant, requires_grad=False)
+        proj["ffn_down"] = linear
+        stem = "layers.0.proj.ffn_down"
+        rng = torch.Generator().manual_seed(83)
+        w1, w2, a, b, x = [torch.randn(shape, generator=rng) for shape in
+                            ((8, 8), (rows // 8, cols // 8), (2, cols), (rows, 2), (1, 3, cols))]
+        speed = self.path.with_name("speed.safetensors")
+        save_file({stem + ".lokr_w1": w1, stem + ".lokr_w2": w2}, self.path)
+        save_file({stem + ".lora_A.weight": a, stem + ".lora_B.weight": b}, speed)
+        cls = nodes.NODE_CLASS_MAPPINGS["MOSSQuantLoRADelivery"]
+        with patch("folder_paths.get_full_path_or_raise", side_effect=lambda _, name: str(self.path.parent / name)):
+            clone, = cls.execute(model, style=self.path.name, style_strength=-.5,
+                                 speed=speed.name, speed_strength=.25).result
+        codes, scale = linear.weight._qdata.clone(), linear.weight._params.scale.clone()
+        original = linear(x)
+        expected = original + F.linear(x, -.5 * torch.kron(w1, w2) + .25 * (b @ a))
+        self.addCleanup(clone.eject_model)
+        clone.inject_model()
+        self.assertEqual(len(linear._forward_hooks), 1)
+        torch.testing.assert_close(linear(x), expected, atol=1e-5, rtol=1e-5)
+        clone.eject_model()
+        self.assertFalse(linear._forward_hooks)
+        self.assertTrue(torch.equal(linear.weight._qdata, codes))
+        self.assertTrue(torch.equal(linear.weight._params.scale, scale))
+        self.assertTrue(torch.equal(linear(x), original))
 
     def test_v3_node_delivers_through_real_convrot_down_without_requantizing(self):
         from comfy import ops
