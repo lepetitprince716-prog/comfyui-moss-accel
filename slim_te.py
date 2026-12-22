@@ -217,6 +217,23 @@ def _assign_leaf_tensor(root_mod: nn.Module, rel_key: str, tensor: torch.Tensor)
         setattr(parent, attr, nn.Parameter(tensor, requires_grad=False))
 
 
+def _validate_row_w8a16_keys(all_keys, clip_name: str) -> None:
+    """Reject ComfyUI comfy_quant checkpoints (e.g. ConvRot INT8 / W4A8 GPTQ) before loading."""
+    if any(k == "comfy_quant" or k.endswith(".comfy_quant") for k in all_keys):
+        raise ValueError(
+            f"{clip_name} uses ComfyUI comfy_quant metadata (e.g. ConvRot INT8 or W4A8 GPTQ) "
+            "and is incompatible with MOSSRowW8A16CLIPLoader (skipping ConvRot rotation corrupts "
+            "text embeddings). Use ComfyUI's built-in CLIPLoader (type='moss_image') or "
+            "MOSSSlimCLIPLoader instead."
+        )
+    if "model.language_model.embed_tokens.weight_scale" not in all_keys:
+        raise ValueError(
+            f"{clip_name} is missing row_w8a16 .weight_scale tensors; "
+            "use ComfyUI's built-in CLIPLoader (type='moss_image') or "
+            "MOSSSlimCLIPLoader for W4A8/FP8 checkpoints."
+        )
+
+
 def load_row_w8a16_clip(clip_name: str):
     """Load a stripped per-row INT8 + BF16-activation Qwen3.5-9B text encoder for MOSS-Image."""
     import contextlib
@@ -229,6 +246,9 @@ def load_row_w8a16_clip(clip_name: str):
     import folder_paths
 
     ckpt_path = folder_paths.get_full_path_or_raise("text_encoders", clip_name)
+    header, _ = read_safetensors_header(ckpt_path)
+    _validate_row_w8a16_keys(header.keys(), clip_name)
+
     load_device = comfy.model_management.text_encoder_device()
     offload_device = comfy.model_management.text_encoder_offload_device()
 
@@ -240,7 +260,6 @@ def load_row_w8a16_clip(clip_name: str):
     with contextlib.ExitStack() as stack:
         if aimdo_enabled:
             # ComfyUI v0.46+ aimdo path: file-backed ModelMMAP + TensorFileSlice (~0 GB CPU commit).
-            read_safetensors_header(ckpt_path)
             sd = comfy.utils.load_torch_file(ckpt_path)
             all_keys = set(sd.keys())
             try:
@@ -263,11 +282,7 @@ def load_row_w8a16_clip(clip_name: str):
             def _get_tensor(key: str) -> torch.Tensor:
                 return sf.get_tensor(key, device=offload_device)
 
-        if "model.language_model.embed_tokens.weight_scale" not in all_keys:
-            raise ValueError(
-                f"{clip_name} is missing row_w8a16 .weight_scale tensors; "
-                "use MOSSSlimCLIPLoader for W4A8/FP8 checkpoints."
-            )
+        _validate_row_w8a16_keys(all_keys, clip_name)
 
         te_cls = moss_te.te(dtype_llama=torch.bfloat16, mtp=False)
         te_model = te_cls(

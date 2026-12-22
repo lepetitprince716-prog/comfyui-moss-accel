@@ -68,6 +68,7 @@ class Settings:
     tail: tuple[Action, ...] = ()
     min_steps: int = MIN_STEPS
     fallback: Settings | None = None
+    exact: bool = False
 
     @classmethod
     def parse(cls, warmup: float, pattern: str, skip_mode: str = SkipMode.HOLD.value,
@@ -97,6 +98,42 @@ class Settings:
         except ValueError:
             raise ValueError(f"cache_space must be one of {[s.value for s in CacheSpace]}, got {cache_space!r}") from None
         return cls(float(warmup), actions, mode, space)
+
+    @classmethod
+    def parse_exact(
+        cls,
+        pattern: str,
+        skip_mode: str = SkipMode.HOLD.value,
+        cache_space: str = CacheSpace.V.value,
+    ) -> Settings:
+        text = pattern.strip()
+        if not set(text) <= set(PATTERN_LETTERS):
+            raise ValueError(f"exact pattern may only hold F, C, S and N, got {pattern!r}")
+        text = text.upper()
+        if not MIN_PLAN_STEPS <= len(text) <= 32:
+            raise ValueError(f"exact pattern must have {MIN_PLAN_STEPS} to 32 letters, got {pattern!r}")
+        actions = tuple(Action(c) for c in text)
+        if actions[0] is not Action.FULL:
+            raise ValueError(f"exact pattern must start with F, got {pattern!r}")
+        if actions[-1] is Action.SKIP:
+            raise ValueError(f"exact pattern may not end with S, got {pattern!r}")
+        if "SS" in text:
+            raise ValueError(f"exact pattern may not hold two S in a row, got {pattern!r}")
+        seen_unguided = False
+        for a in actions:
+            if a is Action.UNGUIDED:
+                seen_unguided = True
+            elif a is Action.SKIP and seen_unguided:
+                raise ValueError(f"exact pattern may not place S after N, got {pattern!r}")
+        try:
+            mode = SkipMode(skip_mode)
+        except ValueError:
+            raise ValueError(f"skip_mode must be one of {[m.value for m in SkipMode]}, got {skip_mode!r}") from None
+        try:
+            space = CacheSpace(cache_space)
+        except ValueError:
+            raise ValueError(f"cache_space must be one of {[s.value for s in CacheSpace]}, got {cache_space!r}") from None
+        return cls(0.0, actions, mode, space, min_steps=len(actions), exact=True)
 
 
 _FAST_PRESET = Settings.parse(0.36, "CSF", SkipMode.LINEAR.value)
@@ -174,7 +211,7 @@ PRESETS: dict[str, Settings | None] = {
     # warmup every step runs the positive prompt only. On a full-denoise pass it changes the content.
     "refine": Settings.parse(0.2, "N"),
 }
-PRESET_NAMES = (*PRESETS, "custom")
+PRESET_NAMES = (*PRESETS, "custom", "exact")
 
 
 def head_steps(steps: int, warmup: float) -> int:
@@ -231,6 +268,10 @@ def plan_steps(steps: int, settings: Settings | None, coverage: float = 1.0) -> 
     """
     if not (math.isfinite(coverage) and 0.0 < coverage <= 1.0):
         raise ValueError(f"coverage must be in (0, 1], got {coverage!r}")
+    if settings is not None and settings.exact:
+        if steps == len(settings.pattern) and coverage >= 0.95:
+            return settings.pattern
+        return plan_steps(steps, settings.fallback, coverage)
     if settings is None or steps < MIN_PLAN_STEPS or equivalent_steps(steps, coverage) < MIN_STEPS - EQUIVALENT_TOLERANCE:
         return (Action.FULL,) * steps
     if settings.stages:

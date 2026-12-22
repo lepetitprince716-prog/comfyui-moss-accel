@@ -716,5 +716,32 @@ class TailDenseSigmasTest(unittest.TestCase):
             plan.nested_aligned_sigmas(0)
 
 
+class ExactPlanTest(unittest.TestCase):
+    def test_exact_10_and_11_step_schedules_bypass_min_steps_and_drive_tcfg_cursor(self):
+        s13 = plan.Settings.parse_exact("FFCFCCNNNN", "linear", "v")
+        p13 = plan.plan_steps(10, s13, 1.0)
+        self.assertEqual(text(p13), "FFCFCCNNNN")
+        self.assertEqual(plan.forward_count(p13, True), 13)
+        # Mismatched length or partial denoise falls back safely to full CFG.
+        self.assertEqual(text(plan.plan_steps(11, s13, 1.0)), "F" * 11)
+        self.assertEqual(text(plan.plan_steps(10, s13, 0.5)), "F" * 10)
+        sigs = (1.0, 0.99, 0.97, 0.94, 0.9, 0.83, 0.75, 0.5, 0.3, 0.13, 0.0)
+        cursor = plan.Cursor(sigs, p13)
+        guided = []
+        for sigma in sigs[:-1]:
+            cursor.advance(sigma)
+            guided.append(cursor.tcfg_guided)
+        self.assertEqual(guided, [True] * 6 + [False] * 4)
+
+    def test_exact_validation_rejects_bad_patterns(self):
+        for bad in ("", "FFFC", "CFFCNNNN", "FFSSNNNN", "FFCNNNNS", "FFCNNSNN", "FFCFCCNNNS"):
+            with self.subTest(pattern=bad):
+                with self.assertRaises(ValueError):
+                    plan.Settings.parse_exact(bad)
+        # Prefix S before unguided N tail is valid.
+        ok = plan.Settings.parse_exact("FFCSFCCNNNN", "linear", "v")
+        self.assertEqual(text(plan.plan_steps(11, ok, 1.0)), "FFCSFCCNNNN")
+
+
 if __name__ == "__main__":
     unittest.main()

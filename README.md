@@ -26,8 +26,10 @@ UNETLoader -> (MOSSQuantLoRADelivery) -> ModelSamplingAuraFlow -> MOSS-Image Acc
 ### Optional slim Qwen3.5-9B text encoder loaders
 
 Two built-in loaders for Qwen3.5-9B checkpoints stripped of unused `lm_head`, `visual`, and `mtp` weights:
-- **`Load MOSS Row-W8A16 Slim Text Encoder`** (`MOSSRowW8A16CLIPLoader`): loads the `7.94 GB` per-row INT8 + BF16-activation checkpoint via ComfyUI `v0.46+` file-backed `aimdo` `ModelMMAP` + `ModelPatcherDynamic` (`0.73 s` assembly, `+0.13 GB` CPU private commit; automatically falls back to buffered zero-mmap streaming on older ComfyUI). Directly assigns non-quantized leaf parameters instead of calling `layer.load_state_dict(..., strict=False)` to avoid ComfyUI `v0.46`'s ~22 GB FP32 zero-fill RAM spike ([Comfy-Org/ComfyUI#18019](https://github.com/Comfy-Org/ComfyUI/issues/18019)).
+- **`Load MOSS Row-W8A16 Slim Text Encoder`** (`MOSSRowW8A16CLIPLoader`): loads unrotated `7.94 GB` per-row INT8 + BF16-activation checkpoints (without `comfy_quant` metadata) via ComfyUI `v0.46+` file-backed `aimdo` `ModelMMAP` + `ModelPatcherDynamic` (`0.73 s` assembly, `+0.13 GB` CPU private commit; automatically falls back to buffered zero-mmap streaming on older ComfyUI). Directly assigns non-quantized leaf parameters instead of calling `layer.load_state_dict(..., strict=False)` to avoid ComfyUI `v0.46`'s ~22 GB FP32 zero-fill RAM spike ([Comfy-Org/ComfyUI#18019](https://github.com/Comfy-Org/ComfyUI/issues/18019)). Rejects `comfy_quant` checkpoints (such as official `int8_convrot` and `w4a8_gptq`) before loading so ConvRot weights are never silently misapplied.
 - **`Load MOSS Slim Text Encoder (W4A8 / FP8)`** (`MOSSSlimCLIPLoader`): header-only `<1 ms` safetensors key inspection for `4.93 GB` stripped W4A8/FP8 checkpoints on 8–12 GB GPUs.
+
+`qwen3.5_9b_row_w8a16_slim.safetensors` is not hosted separately in this release. For the official checkpoints from [`Comfy-Org/MOSS-Image`](https://huggingface.co/Comfy-Org/MOSS-Image/tree/main/text_encoders) — `qwen3.5_9b_w4a8_gptq.safetensors` (`7.34 GB`), `qwen3.5_9b_int8_convrot.safetensors` (`9.75 GB`), or `qwen3.5_9b_bf16.safetensors` (`19.31 GB`) — replace `MOSSRowW8A16CLIPLoader` in example workflows with ComfyUI's built-in `CLIPLoader` (`type="moss_image"`) or `MOSSSlimCLIPLoader`.
 
 Each sampling logs one line, for example:
 `MOSS-Image Accelerate: preset fast, 25 steps (coverage 1.00, 25.00 equivalent steps), plan FFFFFFFFFCSFCSFCSFCSFCSFF, forwards 35 of 50 (plan 35), served F15 C5 S5`.
@@ -39,7 +41,7 @@ Use **MOSS Quant LoRA Delivery** (`MOSSQuantLoRADelivery`) on the `MODEL` line i
 
 All modes can mix LoRA and LoKr on the same layer or QKV slice. LoKr requires two full matrices (`lokr_w1`, `lokr_w2`). Only the slot strength scales them. The three residual modes apply them directly to activations without changing the base weights.
 
-`reference_fp32` (default) computes residuals in FP32 and casts the sum back once. Both BF16 modes pack LoRA ranks and use BF16 LoKr factors. On disjoint BF16 outputs, `packed_bf16_addmm` also fuses LoRA up-projection and addition. On stock MOSS INT8 ConvRot blocks, the up-projection adapters run before SiTU. The down-projection adapters use the same rounded activation as the base, before ConvRot rotates it. Other hooked layers use the normal module forward. Adapter buffers stay on the execution device until ComfyUI ejects the model and are outside DynamicVRAM's weight budget.
+`reference_fp32` computes residuals in FP32 and casts the sum back once. Both BF16 modes pack LoRA ranks and use BF16 LoKr factors. `packed_bf16` is the default: at 24 NFE and `832 × 1248` on an RTX 5080 with ComfyUI 0.46, sampling took `5.4 s` with one or two adapters, against about `10 s` with one and `38`–`48 s` with two in `reference_fp32`. On disjoint BF16 outputs, `packed_bf16_addmm` also fuses LoRA up-projection and addition. On stock MOSS INT8 ConvRot blocks, the up-projection adapters run before SiTU. The down-projection adapters use the same rounded activation as the base, before ConvRot rotates it. Other hooked layers use the normal module forward. The BF16 buffers are packed before the first step; if VRAM is short, idle models such as the text encoder are unloaded first. Adapter buffers stay on the execution device until ComfyUI ejects the model and are outside DynamicVRAM's weight budget.
 
 Use `fast_convrot_bake` to merge the stack once per injection on resident INT8 ConvRot layers. It adds the adapters before rotation and requantizes once per projection, so those layers need no forward hooks. Offloaded or unsupported layers use `packed_bf16`. Requantization can change image details.
 
@@ -51,7 +53,7 @@ If DynamicVRAM pages the weights, start ComfyUI with `--disable-dynamic-vram` an
 
 Use the canvas JSONs in the editor and the `.api.json` files with the prompt API. NFE counts DiT forwards, not sampler steps.
 
-For **MOSS-Image-Base**, start with `tcfg_20` (20 Euler steps, 33 NFE). This is the training-free reference. Restarted AB2 at 20 NFE is a speed comparison: hands and lettering can change even at the same seed.
+For **MOSS-Image-Base**, start with `tcfg_20` (20 Euler steps, 33 NFE). This is the training-free reference. For speed, use the 17-NFE canvas. It takes less time than the 20-NFE one and [more of its pictures were usable](#17-nfe-on-an-rtx-5080). Restarted AB2 at 20 NFE is a speed comparison: hands and lettering can change even at the same seed.
 
 | Recipe | Canvas | API | Bundled preset and steps |
 |---|---|---|---|
@@ -62,6 +64,7 @@ For **MOSS-Image-Base**, start with `tcfg_20` (20 Euler steps, 33 NFE). This is 
 | **Turbo v1.3 template** | [JSON](workflows/moss_base_turbo_v13_8nfe.json) | [JSON](workflows/moss_base_turbo_v13_8nfe.api.json) | 8 Euler steps / 8 NFE, `tail_dense`, shift 5, power 1.4 |
 | Base restarted AB2 (4× sweet spot) | [JSON](workflows/moss_base_ab2_24nfe.json) | [JSON](workflows/moss_base_ab2_24nfe.api.json) | `tcfg_15`, 15 steps / 24 NFE (~4.0×) |
 | Base restarted AB2 (speed comparison) | [JSON](workflows/moss_base_ab2_20nfe.json) | [JSON](workflows/moss_base_ab2_20nfe.api.json) | `tcfg_15_reuse20`, 15 steps / 20 NFE (~5.0×) |
+| Base restarted AB2, 10 steps | [JSON](workflows/moss_base_ab2_17nfe.json) | [JSON](workflows/moss_base_ab2_17nfe.api.json) | `exact` with `FFFFFFFNNN`, 10 steps / 17 NFE (~5.9×) |
 | Base CFG reuse with restarted AB2 (5.3× eager) | — | [JSON](workflows/moss_base_ab2_19nfe.api.json) | `tcfg_15_reuse19`, 15 steps / 19 NFE (~5.3×) |
 | All-in-one Quant LoRA + restarted AB2 | [JSON](workflows/moss_base_quant_lora_ab2_24nfe.json) | — | `MOSSRowW8A16CLIPLoader` + `MOSSQuantLoRADelivery` + `tcfg_15` (24 NFE) |
 | Base Turbo v1 standalone (10 NFE) | [JSON](workflows/moss_base_turbo_10nfe.json) | [JSON](workflows/moss_base_turbo_10nfe.api.json) | 10 steps / 10 NFE (`BasicGuider`, `euler` + `MOSSTailDenseScheduler(tail_power=1.4)`, standalone INT8/BF16 + optional Base style LoRA) |
@@ -74,7 +77,7 @@ For custom inference code, [compile_int8.py](compile_int8.py) provides opaque Co
 `workflows/moss_base_turbo_10nfe.json` (UI) and `workflows/moss_base_turbo_10nfe.api.json` (API) run the standalone **MOSS-Image-Base Turbo v1** distilled checkpoint (`moss_base_turbo_v1_int8_convrot.safetensors` or `moss_base_turbo_v1_bf16_stochastic.safetensors`) at `1024 × 1024`, 10 steps (`8` for drafts), `BasicGuider` (single positive text encode, no negative prompt), `euler` + `MOSSTailDenseScheduler(steps=10, shift=5.0, tail_power=1.4)` (set `tail_power=1.0` to compare with legacy `simple`), `shift 5.0` with no SLG or guidance pass (`10 NFE` total). Unmodified MOSS-Image-Base style LoRAs attach directly through `MOSSQuantLoRADelivery` (`packed_bf16`) on INT8 or standard `LoraLoaderModelOnly` on BF16. Measured `1024 × 1024` wall time: **RTX 5080 (16 GB)** `2.07 s` bare / `5.18 s` with a style LoRA at 10 steps (`1.91 s` bare at 8 steps) on standalone INT8, or `6.48 s` bare / `6.64 s` styled using `workflows/moss_base_turbo_lora_10nfe.json` with `moss_base_turbo_v1_split_qkv.safetensors`; **RTX 4060 Ti (16 GB)** `5.29 s` bare INT8 (vs `48.89 s` 50-step Base INT8) and `16.46 s` bare / `16.79 s` styled on standalone BF16.
 
 > **MOSS-Image-Base INT8 with an active LoRA: choose one loading path.**
-> - **Portable / no Triton:** `MOSSQuantLoRADelivery` (`reference_fp32`) → `ModelSamplingAuraFlow` → SLG → `MOSSImageAccelerate`. The all-in-one 24-NFE canvas ships with this path.
+> - **Portable / no Triton:** `MOSSQuantLoRADelivery` (`packed_bf16`) → `ModelSamplingAuraFlow` → SLG → `MOSSImageAccelerate`. The all-in-one 24-NFE canvas ships with this path.
 > - **RTX 50 series with [Blackwell Triton](https://github.com/lepetitprince716-prog/comfyui-blackwell-accel):** replace `MOSSQuantLoRADelivery` with ComfyUI's `LoraLoaderBypassModelOnly` → `BlackwellPhaseOne` (`bypass=True`, `moss_situ=True`, `epilogue_mode="auto"`). Keep the downstream flow and guidance nodes. Do not chain the two LoRA paths.
 > - The [v2.0 release benchmark](https://civitai.com/models/3072907?modelVersionId=3500854) reported **7.41 s** on an RTX 5080 at **896×1600** with a style LoRA at **0.85** and `tcfg_15_reuse20` (**20 NFE**). That timing does not apply to the default 24-NFE canvas.
 
@@ -113,6 +116,10 @@ The UI file also holds an A/B module that runs the same seeds through the plain 
 The table shows each preset's built-in warmup. The `warmup` widget is for `custom` only and accepts 0.2–0.9; leave it unset in API workflows using a built-in preset.
 
 The 20- and 24-NFE Base workflows use `tcfg_15_reuse20` and `tcfg_15`, respectively, with `MOSSPinnedTCFGScheduler(steps=15, guided_steps=9, cutoff_sigma=0.701, shift=5.0)` and `MOSSRestartedAB2Sampler(cfg_cutoff_sigma=0.701, ratio_cap=0.50)` in `SamplerCustomAdvanced`. Use `tcfg_20` (33 NFE) if the AB2 presets drift under a strong style LoRA. See the [Base benchmarks](#moss-image-base-3x--4x-zero-training-benchmarks) for measured times.
+
+The 17-NFE workflow runs 7 guided and 3 unguided steps: `MOSSImageAccelerate` on `exact` with `FFFFFFFNNN`, the sigmas in ComfyUI's `ManualSigmas`, and `MOSSRestartedAB2Sampler(cfg_cutoff_sigma=0.7532, ratio_cap=0.25, late_ratio_cap=1.0, tail_ratio_cap=0.5)`. Change them together or not at all.
+
+`late_ratio_cap` and `tail_ratio_cap` are optional bounds for short grids whose steps widen below sigma `0.95`. The first replaces `ratio_cap` on guided steps that start below `0.95`, the second after guidance ends. Both default to `-1`, which keeps `ratio_cap` for the whole run.
 
 Sampling time follows the forward count closely, since a forward is almost all of a step. [Measured](#measured) has the times and the image checks.
 
@@ -210,9 +217,21 @@ The 24-NFE configuration pairs `MOSSRestartedAB2Sampler(ratio_cap=0.50)` with th
 
 Against the alternatives on the same base: Apache-2.0 and zero-training, with no hidden-state cache held in VRAM (Spectrum, GPL-3.0, reaches 2–2.5× by caching them), and no mode collapse or photo-washing (SFT DMD LoRAs on Base show severe baseline drift and sharpness loss: similarity `0.515`, sharpness `-60.8%`, cross-seed correlation `0.506`). The recipes are `workflows/moss_base_tcfg20.api.json`, `workflows/moss_base_ab2_24nfe.api.json`, and `workflows/moss_base_ab2_20nfe.api.json`.
 
+#### 17 NFE on an RTX 5080
+
+ComfyUI 0.46, INT8 base, 32 prompts at one seed each, 1.0 to 1.4 megapixels. Times are the median for the sampler node. Pictures were judged at full size with the workflow hidden.
+
+| Workflow | NFE | Sampling | Sampling with two LoRAs | Usable without repair | Broken hands |
+|---|---:|---:|---:|---:|---:|
+| `moss_base_ab2_24nfe` | 24 | 4.1 s | 5.9 s | 22 of 32 | 10 of 60 |
+| `moss_base_ab2_20nfe` | 20 | 3.4 s | 4.9 s | 10 of 32 | 23 of 62 |
+| `moss_base_ab2_17nfe` | 17 | 2.9 s | 4.1 s | 18 of 32 | 14 of 63 |
+
+Fine detail at 17 NFE was level with 24. Small lettering can still break at 17 where 24 keeps it readable.
+
 ## Custom
 
-With `preset` set to `custom`, four optional inputs take effect; with any other preset they are ignored.
+With `preset` set to `custom`, four optional inputs take effect. `exact` reads `pattern` as the whole run, one letter per step, and ignores `warmup`; if the sampler runs another number of steps, every step runs full CFG. Any other preset ignores all four.
 
 | Input | Values | Meaning |
 |---|---|---|

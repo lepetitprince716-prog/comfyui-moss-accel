@@ -61,7 +61,14 @@ class ComfyRunsInCI(unittest.TestCase):
 @unittest.skipIf(SKIP, SKIP or "")
 class WorkflowSchemaInComfyTest(unittest.TestCase):
     def test_every_workflow_uses_valid_comfyui_widget_values(self):
-        from comfy_extras.nodes_custom_sampler import BasicGuider, CFGGuider, KSamplerSelect, RandomNoise, SamplerCustomAdvanced
+        from comfy_extras.nodes_custom_sampler import (
+            BasicGuider,
+            CFGGuider,
+            KSamplerSelect,
+            ManualSigmas,
+            RandomNoise,
+            SamplerCustomAdvanced,
+        )
         from comfy_extras.nodes_flux import EmptyFlux2LatentImage
         from comfy_extras.nodes_image_compare import ImageCompare
         from comfy_extras.nodes_model_advanced import ModelSamplingAuraFlow
@@ -70,7 +77,7 @@ class WorkflowSchemaInComfyTest(unittest.TestCase):
         from test_workflows import check_workflow_widgets
 
         # Load only the stock extras that appear in the shipped examples.
-        extras = (BasicGuider, CFGGuider, KSamplerSelect, RandomNoise, SamplerCustomAdvanced,
+        extras = (BasicGuider, CFGGuider, KSamplerSelect, ManualSigmas, RandomNoise, SamplerCustomAdvanced,
                   EmptyFlux2LatentImage, ImageCompare, ModelSamplingAuraFlow, SkipLayerGuidanceDiTSimple)
         node_classes = nodes.NODE_CLASS_MAPPINGS | {cls.__name__: cls for cls in extras}
 

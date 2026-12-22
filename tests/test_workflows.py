@@ -356,12 +356,13 @@ class ApiWorkflowFilesTest(unittest.TestCase):
                 self.assertIsInstance(preset, str, f"{name}: {node_id} has no preset")
                 self.assertIn(preset, plan.PRESET_NAMES,
                               f"{name}: {node_id} preset {preset!r} is not one of {list(plan.PRESET_NAMES)}")
-                if preset != "custom":
+                # These two take their settings from the node's inputs; every other preset is in the table.
+                typed = {"custom": ("warmup", "pattern", "skip_mode", "cache_space"),
+                         "exact": ("pattern", "skip_mode", "cache_space")}
+                if preset not in typed:
                     self.assertIn(preset, plan.PRESETS, f"{name}: {node_id} preset {preset!r} has no settings")
-                if preset == "custom":
-                    # The node only reaches its custom settings through the four inputs below.
-                    for input_name in ("warmup", "pattern", "skip_mode", "cache_space"):
-                        self.assertIn(input_name, node["inputs"], f"{name}: {node_id} custom preset lacks {input_name}")
+                for input_name in typed.get(preset, ()):
+                    self.assertIn(input_name, node["inputs"], f"{name}: {node_id} {preset} preset lacks {input_name}")
 
     def test_only_known_moss_nodes(self):
         for name, workflow in self.workflows.items():
@@ -623,6 +624,51 @@ class Ab220NfeWorkflowTest(unittest.TestCase):
         self.assertEqual(plan.forward_count(scheduled), 20)
 
 
+class Ab217NfeWorkflowTest(unittest.TestCase):
+    """The 17-NFE (~5.9x) Base workflow: 7 guided and 3 unguided steps on a typed grid, with staged AB2 bounds."""
+
+    stem = "moss_base_ab2_17nfe"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.workflow = load_workflow(WORKFLOW_DIR / f"{cls.stem}.api.json")
+        cls.canvas = load_workflow(WORKFLOW_DIR / f"{cls.stem}.json")
+
+    def inputs(self, class_type):
+        return single_node(self.workflow, class_type, self.stem)[1]["inputs"]
+
+    def test_plan_is_7_guided_and_3_unguided_steps(self):
+        self.assertEqual(source_of(self.workflow, "MOSSImageAccelerate", "model", self.stem), "SkipLayerGuidanceDiTSimple")
+        self.assertEqual(source_of(self.workflow, "CFGGuider", "model", self.stem), "MOSSImageAccelerate")
+        self.assertEqual(source_of(self.workflow, "SamplerCustomAdvanced", "sigmas", self.stem), "ManualSigmas")
+        accelerate = self.inputs("MOSSImageAccelerate")
+        self.assertEqual(accelerate["preset"], "exact")
+        settings = plan.Settings.parse_exact(accelerate["pattern"], accelerate["skip_mode"], accelerate["cache_space"])
+        sigmas = [float(value) for value in self.inputs("ManualSigmas")["sigmas"].split(",")]
+        scheduled = plan.plan_steps(len(sigmas) - 1, settings)
+        self.assertEqual("".join(a.value for a in scheduled), "FFFFFFFNNN")
+        self.assertEqual(plan.forward_count(scheduled), 17)
+
+    def test_sampler_restarts_where_the_plan_drops_guidance(self):
+        sigmas = [float(value) for value in self.inputs("ManualSigmas")["sigmas"].split(",")]
+        self.assertEqual((sigmas[0], sigmas[-1]), (1.0, 0.0))
+        self.assertTrue(all(a > b for a, b in zip(sigmas, sigmas[1:])), sigmas)
+        sampler = self.inputs("MOSSRestartedAB2Sampler")
+        guided = self.inputs("MOSSImageAccelerate")["pattern"].count("F")
+        self.assertEqual(sum(value > sampler["cfg_cutoff_sigma"] for value in sigmas[:-1]), guided)
+        self.assertEqual((sampler["ratio_cap"], sampler["late_ratio_cap"], sampler["tail_ratio_cap"]), (0.25, 1.0, 0.5))
+
+    def test_canvas_carries_the_same_recipe(self):
+        nodes = {node["type"]: node for node in self.canvas["nodes"]}
+        for class_type in ("MOSSImageAccelerate", "ManualSigmas", "MOSSRestartedAB2Sampler", "CFGGuider",
+                           "SkipLayerGuidanceDiTSimple", "ModelSamplingAuraFlow"):
+            named = nodes[class_type]["widgets_values_named"]
+            self.assertEqual(list(named.values()), nodes[class_type]["widgets_values"], class_type)
+            for field, value in self.inputs(class_type).items():
+                if not is_link(value):
+                    self.assertEqual(named[field], value, f"{class_type}.{field}")
+
+
 class Ab219NfeWorkflowTest(unittest.TestCase):
     """The 19-NFE (~5.3x eager) front-anchored CFG-reuse Base workflow."""
 
@@ -660,6 +706,7 @@ class CanvasWorkflowFilesTest(unittest.TestCase):
         "moss_base_tcfg20.json",
         "moss_base_ab2_24nfe.json",
         "moss_base_ab2_20nfe.json",
+        "moss_base_ab2_17nfe.json",
         "moss_base_quant_lora_ab2_24nfe.json",
     )
 
@@ -668,7 +715,7 @@ class CanvasWorkflowFilesTest(unittest.TestCase):
         cls.files = sorted(p for p in WORKFLOW_DIR.glob("*.json") if not p.name.endswith(".api.json"))
         cls.workflows = {p.name: load_workflow(p) for p in cls.files}
 
-    def test_all_four_v2_canvas_workflows_ship(self):
+    def test_v2_canvas_workflows_ship(self):
         for name in self.NEW_CANVAS_FILES:
             self.assertIn(name, self.workflows, f"missing canvas workflow {name}")
 
@@ -708,6 +755,10 @@ class CanvasWorkflowFilesTest(unittest.TestCase):
                 "tcfg_15_reuse20",
                 {"MOSSRowW8A16CLIPLoader", "MOSSImageAccelerate", "MOSSPinnedTCFGScheduler", "MOSSRestartedAB2Sampler", "SamplerCustomAdvanced"},
             ),
+            "moss_base_ab2_17nfe.json": (
+                "exact",
+                {"MOSSRowW8A16CLIPLoader", "MOSSImageAccelerate", "ManualSigmas", "MOSSRestartedAB2Sampler", "SamplerCustomAdvanced"},
+            ),
             "moss_base_quant_lora_ab2_24nfe.json": (
                 "tcfg_15",
                 {
@@ -736,7 +787,7 @@ class CanvasWorkflowFilesTest(unittest.TestCase):
                 self.assertAlmostEqual(sched["cutoff_sigma"], samp["cfg_cutoff_sigma"], places=9, msg=name)
             if name == "moss_base_quant_lora_ab2_24nfe.json":
                 qlora = next(n for n in wf["nodes"] if n["type"] == "MOSSQuantLoRADelivery")["widgets_values_named"]
-                self.assertEqual(qlora["mode"], "reference_fp32")
+                self.assertEqual(qlora["mode"], "packed_bf16")
                 self.assertEqual((qlora["style"], qlora["speed"], qlora["character"]), ("(none)", "(none)", "(none)"))
 
 

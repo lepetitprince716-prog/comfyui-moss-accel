@@ -8,8 +8,9 @@ import pathlib
 import struct
 import sys
 import tempfile
+import types
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 PROJECT = pathlib.Path(__file__).resolve().parent.parent
 HAS_TORCH = importlib.util.find_spec("torch") is not None
@@ -211,6 +212,114 @@ class SlimTETest(unittest.TestCase):
             got_emb = emb(idx_cpu, out_dtype=torch.bfloat16)
             self.assertEqual(got_emb.device.type, "cpu")
             torch.testing.assert_close(got_emb, want_emb, rtol=1e-4, atol=1e-4)
+
+    def test_validate_row_w8a16_keys_rejects_comfy_quant_and_missing_scale(self):
+        slim_te._validate_row_w8a16_keys(
+            [
+                "model.language_model.embed_tokens.weight",
+                "model.language_model.embed_tokens.weight_scale",
+                "model.language_model.layers.0.mlp.down_proj.weight",
+                "model.language_model.layers.0.mlp.down_proj.weight_scale",
+            ],
+            "qwen3.5_9b_row_w8a16_slim.safetensors",
+        )
+        for bad_keys, pattern in (
+            (
+                [
+                    "model.language_model.embed_tokens.weight",
+                    "model.language_model.embed_tokens.weight_scale",
+                    "model.language_model.embed_tokens.comfy_quant",
+                    "model.language_model.layers.0.mlp.down_proj.weight",
+                    "model.language_model.layers.0.mlp.down_proj.weight_scale",
+                    "model.language_model.layers.0.mlp.down_proj.comfy_quant",
+                ],
+                r"comfy_quant.*CLIPLoader.*MOSSSlimCLIPLoader",
+            ),
+            (
+                ["model.language_model.embed_tokens.weight", "comfy_quant"],
+                r"comfy_quant",
+            ),
+            (
+                ["model.language_model.embed_tokens.weight"],
+                r"missing row_w8a16 \.weight_scale",
+            ),
+        ):
+            with self.subTest(keys=bad_keys), self.assertRaisesRegex(ValueError, pattern):
+                slim_te._validate_row_w8a16_keys(bad_keys, "official.safetensors")
+
+    @staticmethod
+    def _comfy_modules(ckpt, load_torch_file, build_te, aimdo_enabled):
+        comfy_mod = types.ModuleType("comfy")
+        comfy_mod.hooks = types.ModuleType("comfy.hooks")
+        comfy_mod.memory_management = types.SimpleNamespace(aimdo_enabled=aimdo_enabled)
+        comfy_mod.model_management = types.SimpleNamespace(
+            text_encoder_device=lambda: torch.device("cpu"),
+            text_encoder_offload_device=lambda: torch.device("cpu"),
+        )
+        comfy_mod.model_patcher = types.ModuleType("comfy.model_patcher")
+        comfy_mod.sd = types.ModuleType("comfy.sd")
+        te_pkg = types.ModuleType("comfy.text_encoders")
+        moss_te = types.ModuleType("comfy.text_encoders.moss_image")
+        moss_te.te = build_te
+        te_pkg.moss_image = moss_te
+        comfy_mod.text_encoders = te_pkg
+        comfy_mod.utils = types.SimpleNamespace(load_torch_file=load_torch_file)
+        return {
+            "comfy": comfy_mod,
+            "comfy.hooks": comfy_mod.hooks,
+            "comfy.model_management": comfy_mod.model_management,
+            "comfy.model_patcher": comfy_mod.model_patcher,
+            "comfy.sd": comfy_mod.sd,
+            "comfy.text_encoders": te_pkg,
+            "comfy.text_encoders.moss_image": moss_te,
+            "comfy.utils": comfy_mod.utils,
+            "folder_paths": types.SimpleNamespace(get_full_path_or_raise=lambda _k, _n: str(ckpt)),
+        }
+
+    def test_load_row_w8a16_clip_fails_fast_before_loading_comfy_quant(self):
+        tensors = {
+            "model.language_model.embed_tokens.weight": torch.zeros((2, 4), dtype=torch.int8),
+            "model.language_model.embed_tokens.weight_scale": torch.ones((2, 1), dtype=torch.float32),
+            "model.language_model.layers.0.mlp.down_proj.comfy_quant": torch.zeros((4,), dtype=torch.uint8),
+        }
+        should_not_load = Mock(side_effect=AssertionError("should not mmap/load"))
+        with tempfile.TemporaryDirectory() as td:
+            ckpt = pathlib.Path(td) / "qwen3.5_9b_int8_convrot.safetensors"
+            _write_minimal_safetensors(ckpt, tensors)
+            for aimdo_enabled in (True, False):
+                with (
+                    self.subTest(aimdo_enabled=aimdo_enabled),
+                    patch.dict(sys.modules, self._comfy_modules(ckpt, should_not_load, should_not_load, aimdo_enabled)),
+                    patch.object(
+                        slim_te,
+                        "SafetensorsStreamReader",
+                        side_effect=AssertionError("should not stream"),
+                    ),
+                    self.assertRaisesRegex(ValueError, r"comfy_quant"),
+                ):
+                    slim_te.load_row_w8a16_clip(ckpt.name)
+
+    def test_load_row_w8a16_clip_accepts_a_row_w8a16_file(self):
+        class ReachedModelBuild(Exception):
+            pass
+
+        tensors = {
+            "model.language_model.embed_tokens.weight": torch.zeros((2, 4), dtype=torch.int8),
+            "model.language_model.embed_tokens.weight_scale": torch.ones((2, 1), dtype=torch.bfloat16),
+            "model.language_model.layers.0.mlp.down_proj.weight": torch.zeros((4, 4), dtype=torch.int8),
+            "model.language_model.layers.0.mlp.down_proj.weight_scale": torch.ones((4, 1), dtype=torch.bfloat16),
+        }
+        build_te = Mock(side_effect=ReachedModelBuild)
+        with tempfile.TemporaryDirectory() as td:
+            ckpt = pathlib.Path(td) / "qwen3.5_9b_row_w8a16_slim.safetensors"
+            _write_minimal_safetensors(ckpt, tensors)
+            for aimdo_enabled in (True, False):
+                with (
+                    self.subTest(aimdo_enabled=aimdo_enabled),
+                    patch.dict(sys.modules, self._comfy_modules(ckpt, lambda _p: tensors, build_te, aimdo_enabled)),
+                    self.assertRaises(ReachedModelBuild),
+                ):
+                    slim_te.load_row_w8a16_clip(ckpt.name)
 
 
 if __name__ == "__main__":

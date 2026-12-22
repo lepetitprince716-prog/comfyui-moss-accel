@@ -30,15 +30,15 @@ class MOSSImageAccelerate(io.ComfyNode):
             inputs=[
                 io.Model.Input("model"),
                 io.Combo.Input("preset", options=list(PRESET_NAMES), default="balanced",
-                               tooltip="off: unchanged. light, balanced, fast: about 16, 22 and 30 percent fewer forwards at 25 steps. fast_50: phased 50-step Base schedule (48/100 forwards, ~2x speedup, falls back to fast below 30 steps). tcfg_20: truncated-CFG 20-step Base schedule (13 full + 7 unguided = 33/40 forwards, 3.0x faster than 50-step Base, falls back to fast below 16 steps). tcfg_15: truncated-CFG 15-step Base schedule (9 full + 6 unguided = 24/30 forwards, ~4.0x faster when paired with MOSSRestartedAB2Sampler and MOSSPinnedTCFGScheduler, falls back to fast below 12 steps). tcfg_15_reuse20: 20-NFE front-anchored velocity-space CFG reuse + 6 unguided AB2 tail (FFCFCFCCFNNNNNN, ~5.0x vs 50-step Base, falls back to tcfg_15 below 15 steps). tcfg_15_reuse19: 19-NFE aggressive reuse (FFCFCCFCCNNNNNN, ~5.3x vs 50-step Base). refine: for the second, partial-denoise pass of an upscale or hires fix only (about 33 percent fewer forwards at 9 steps, denoise 0.35); it changes the content of a full-denoise first pass, so do not use it there. custom: the four inputs below."),
+                               tooltip="off: unchanged. light, balanced, fast: about 16, 22 and 30 percent fewer forwards at 25 steps. fast_50: phased 50-step Base schedule (48/100 forwards, ~2x speedup, falls back to fast below 30 steps). tcfg_20: truncated-CFG 20-step Base schedule (13 full + 7 unguided = 33/40 forwards, 3.0x faster than 50-step Base, falls back to fast below 16 steps). tcfg_15: truncated-CFG 15-step Base schedule (9 full + 6 unguided = 24/30 forwards, ~4.0x faster when paired with MOSSRestartedAB2Sampler and MOSSPinnedTCFGScheduler, falls back to fast below 12 steps). tcfg_15_reuse20: 20-NFE front-anchored velocity-space CFG reuse + 6 unguided AB2 tail (FFCFCFCCFNNNNNN, ~5.0x vs 50-step Base, falls back to tcfg_15 below 15 steps). tcfg_15_reuse19: 19-NFE aggressive reuse (FFCFCCFCCNNNNNN, ~5.3x vs 50-step Base). refine: for the second, partial-denoise pass of an upscale or hires fix only (about 33 percent fewer forwards at 9 steps, denoise 0.35); it changes the content of a full-denoise first pass, so do not use it there. custom: the four inputs below. exact: pattern holds the whole run, one letter per step."),
                 io.Float.Input("warmup", optional=True, default=DEFAULT_CUSTOM.warmup, min=WARMUP_RANGE[0], max=WARMUP_RANGE[1], step=0.01,
                                tooltip="custom only. Share of the steps, from the start, that always run full CFG."),
                 io.String.Input("pattern", optional=True, default=DEFAULT_PATTERN,
-                                tooltip="custom only. Repeated after the warmup: F full CFG, C positive prompt only with reused guidance, N positive prompt only with no guidance, S no model call. No two S in a row; N and S not together."),
+                                tooltip="custom: repeated after the warmup. exact: one letter per step, 6 to 32; at any other step count every step runs full CFG. F full CFG, C positive prompt only with reused guidance, N positive prompt only with no guidance, S no model call. No two S in a row; custom does not mix N and S."),
                 io.Combo.Input("skip_mode", optional=True, options=SkipMode, default=DEFAULT_CUSTOM.skip_mode,
-                               tooltip="custom only. hold: an S step repeats the last prediction. linear: extrapolates the last two over sigma."),
+                               tooltip="custom and exact. hold: an S step repeats the last prediction. linear: extrapolates the last two over sigma."),
                 io.Combo.Input("cache_space", optional=True, options=CacheSpace, default=DEFAULT_CUSTOM.cache_space,
-                               tooltip="custom only. x0: hold and reuse guidance on the denoised prediction. v: on the flow velocity."),
+                               tooltip="custom and exact. x0: hold and reuse guidance on the denoised prediction. v: on the flow velocity."),
             ],
             outputs=[io.Model.Output()],
         )
@@ -48,6 +48,8 @@ class MOSSImageAccelerate(io.ComfyNode):
                 skip_mode: str = DEFAULT_CUSTOM.skip_mode.value, cache_space: str = DEFAULT_CUSTOM.cache_space.value) -> io.NodeOutput:
         if preset == "custom":
             settings = Settings.parse(warmup, pattern, skip_mode, cache_space)
+        elif preset == "exact":
+            settings = Settings.parse_exact(pattern, skip_mode, cache_space)
         elif preset in PRESETS:
             settings = PRESETS[preset]
         else:
@@ -134,8 +136,9 @@ class MOSSQuantLoRADelivery(io.ComfyNode):
             ),
             inputs=inputs + [io.Combo.Input(
                 "mode", options=["reference_fp32", "packed_bf16", "packed_bf16_addmm", "fast_convrot_bake"], optional=True,
-                default="reference_fp32",
-                tooltip="reference_fp32: FP32 residuals and accumulation. packed_bf16: BF16 LoKr factors and packed LoRA ranks "
+                default="packed_bf16",
+                tooltip="reference_fp32: FP32 residuals and accumulation, several times slower with stacked adapters. "
+                        "packed_bf16: BF16 LoKr factors and packed LoRA ranks "
                         "with fused LoKr and matching LoRA updates on supported CUDA devices with Triton. "
                         "Overlaps within a pass or non-BF16 outputs use FP32 accumulation. "
                         "packed_bf16_addmm: fuses LoRA up-projection and accumulation via BF16 addmm_. "
@@ -158,7 +161,7 @@ class MOSSQuantLoRADelivery(io.ComfyNode):
     def execute(cls, model, style: str = "(none)", style_strength: float = 1.0,
                 speed: str = "(none)", speed_strength: float = 1.0,
                 character: str = "(none)", character_strength: float = 1.0,
-                mode: str = "reference_fp32", backup_device: str = "gpu", compile_mode: str = "off") -> io.NodeOutput:
+                mode: str = "packed_bf16", backup_device: str = "gpu", compile_mode: str = "off") -> io.NodeOutput:
         from .lora_delivery import build_stack
 
         slots = (("style", style, style_strength), ("speed", speed, speed_strength),
@@ -185,13 +188,23 @@ class MOSSRestartedAB2Sampler(io.ComfyNode):
                                tooltip="Fallback restart sigma. With an active TCFG plan, AB2 restarts on its first unguided step."),
                 io.Float.Input("ratio_cap", default=0.50, min=0.0, max=1.0, step=0.05,
                                tooltip="Upper bound on AB2 extrapolation ratio h_k / (2 * h_{k-1}). 0.50 balances crispness and line weight; 0.0 is Euler."),
+                io.Float.Input("late_ratio_cap", optional=True, default=-1.0, min=-1.0, max=1.0, step=0.005,
+                               tooltip="Bound for guided steps that start below sigma 0.95. Short grids whose steps widen there need up to 1.0 to keep mid-size contrast. -1: same as ratio_cap."),
+                io.Float.Input("tail_ratio_cap", optional=True, default=-1.0, min=-1.0, max=1.0, step=0.005,
+                               tooltip="Bound for the steps after guidance ends. -1: same as ratio_cap."),
             ],
             outputs=[io.Sampler.Output()],
         )
 
     @classmethod
-    def execute(cls, cfg_cutoff_sigma: float = 0.701, ratio_cap: float = 0.50) -> io.NodeOutput:
-        return io.NodeOutput(ab2.make_restarted_ab2_sampler(cfg_cutoff_sigma=cfg_cutoff_sigma, ratio_cap=ratio_cap))
+    def execute(cls, cfg_cutoff_sigma: float = 0.701, ratio_cap: float = 0.50,
+                late_ratio_cap: float = -1.0, tail_ratio_cap: float = -1.0) -> io.NodeOutput:
+        return io.NodeOutput(ab2.make_restarted_ab2_sampler(
+            cfg_cutoff_sigma=cfg_cutoff_sigma,
+            ratio_cap=ratio_cap,
+            late_ratio_cap=late_ratio_cap if late_ratio_cap >= 0.0 else None,
+            tail_ratio_cap=tail_ratio_cap if tail_ratio_cap >= 0.0 else None,
+        ))
 
 
 class MOSSPinnedTCFGScheduler(io.ComfyNode):

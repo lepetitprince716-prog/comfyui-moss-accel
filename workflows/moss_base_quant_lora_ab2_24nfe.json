@@ -166,7 +166,7 @@
         1.0,
         "(none)",
         1.0,
-        "reference_fp32"
+        "packed_bf16"
       ],
       "widgets_values_named": {
         "style": "(none)",
@@ -175,7 +175,7 @@
         "speed_strength": 1.0,
         "character": "(none)",
         "character_strength": 1.0,
-        "mode": "reference_fp32"
+        "mode": "packed_bf16"
       }
     },
     {
@@ -1118,10 +1118,10 @@
         "cwc_role": "guide"
       },
       "widgets_values": [
-        "# MOSS Acceleration Suite v2.0 — All-in-One Flagship (INT8 Quant LoRA + 24 NFE AB2)\n\n**Stack:** `MOSSRowW8A16CLIPLoader` (7.94 GB slim TE, zero RAM spike) → `MOSSQuantLoRADelivery` (parallel FP32 residuals on INT8 ConvRot with zero base requantization) → `ModelSamplingAuraFlow (5.0)` → `SLG Block 22` → `MOSSImageAccelerate (tcfg_15)` → `MOSSPinnedTCFGScheduler` + `MOSSRestartedAB2Sampler`.\n\n**How to use:**\n1. Select your local model files in `UNETLoader`, `MOSSRowW8A16CLIPLoader`, and `VAELoader`.\n2. Optionally pick up to 3 `.safetensors` LoRAs in `MOSSQuantLoRADelivery` (`style` / `speed` / `character`; leave `(none)` to bypass).\n3. Switch `MOSSImageAccelerate.preset` to `tcfg_15_reuse20` for 20-NFE (5.0x), or see `moss_base_tcfg20.json` (3.0x) for maximum LoRA margin."
+        "# MOSS Acceleration Suite v2.0 — All-in-One Flagship (INT8 Quant LoRA + 24 NFE AB2)\n\n**Stack:** `MOSSRowW8A16CLIPLoader` (7.94 GB slim TE, zero RAM spike) → `MOSSQuantLoRADelivery` (parallel BF16 residuals on INT8 ConvRot with zero base requantization) → `ModelSamplingAuraFlow (5.0)` → `SLG Block 22` → `MOSSImageAccelerate (tcfg_15)` → `MOSSPinnedTCFGScheduler` + `MOSSRestartedAB2Sampler`.\n\n**How to use:**\n1. Select your local model files in `UNETLoader`, `MOSSRowW8A16CLIPLoader`, and `VAELoader`.\n2. Optionally pick up to 3 `.safetensors` LoRAs in `MOSSQuantLoRADelivery` (`style` / `speed` / `character`; leave `(none)` to bypass).\n3. Switch `MOSSImageAccelerate.preset` to `tcfg_15_reuse20` for 20-NFE (5.0x), or see `moss_base_tcfg20.json` (3.0x) for maximum LoRA margin."
       ],
       "widgets_values_named": {
-        "text": "# MOSS Acceleration Suite v2.0 — All-in-One Flagship (INT8 Quant LoRA + 24 NFE AB2)\n\n**Stack:** `MOSSRowW8A16CLIPLoader` (7.94 GB slim TE, zero RAM spike) → `MOSSQuantLoRADelivery` (parallel FP32 residuals on INT8 ConvRot with zero base requantization) → `ModelSamplingAuraFlow (5.0)` → `SLG Block 22` → `MOSSImageAccelerate (tcfg_15)` → `MOSSPinnedTCFGScheduler` + `MOSSRestartedAB2Sampler`.\n\n**How to use:**\n1. Select your local model files in `UNETLoader`, `MOSSRowW8A16CLIPLoader`, and `VAELoader`.\n2. Optionally pick up to 3 `.safetensors` LoRAs in `MOSSQuantLoRADelivery` (`style` / `speed` / `character`; leave `(none)` to bypass).\n3. Switch `MOSSImageAccelerate.preset` to `tcfg_15_reuse20` for 20-NFE (5.0x), or see `moss_base_tcfg20.json` (3.0x) for maximum LoRA margin."
+        "text": "# MOSS Acceleration Suite v2.0 — All-in-One Flagship (INT8 Quant LoRA + 24 NFE AB2)\n\n**Stack:** `MOSSRowW8A16CLIPLoader` (7.94 GB slim TE, zero RAM spike) → `MOSSQuantLoRADelivery` (parallel BF16 residuals on INT8 ConvRot with zero base requantization) → `ModelSamplingAuraFlow (5.0)` → `SLG Block 22` → `MOSSImageAccelerate (tcfg_15)` → `MOSSPinnedTCFGScheduler` + `MOSSRestartedAB2Sampler`.\n\n**How to use:**\n1. Select your local model files in `UNETLoader`, `MOSSRowW8A16CLIPLoader`, and `VAELoader`.\n2. Optionally pick up to 3 `.safetensors` LoRAs in `MOSSQuantLoRADelivery` (`style` / `speed` / `character`; leave `(none)` to bypass).\n3. Switch `MOSSImageAccelerate.preset` to `tcfg_15_reuse20` for 20-NFE (5.0x), or see `moss_base_tcfg20.json` (3.0x) for maximum LoRA margin."
       },
       "color": "#432",
       "bgcolor": "#653"
@@ -1147,10 +1147,10 @@
         "cwc_role": "optional_stack"
       },
       "widgets_values": [
-        "## RTX 50-Series Alternative (INT8 + active LoRA)\n\nThe default 24-NFE canvas uses `MOSSQuantLoRADelivery (reference_fp32)`. With Blackwell Triton, replace that loader with `LoraLoaderBypassModelOnly` → `BlackwellPhaseOne (bypass=True, moss_situ=True, epilogue_mode=\"auto\")`. Keep the downstream AuraFlow, SLG and MOSS acceleration nodes. Do not chain the two LoRA paths.\n\nThe v2.0 benchmark of 7.41 s used RTX 5080, 896×1600, a style LoRA at 0.85 and `tcfg_15_reuse20` (20 NFE), not this canvas's default 24 NFE.\n\nRepo: https://github.com/lepetitprince716-prog/comfyui-blackwell-accel"
+        "## RTX 50-Series Alternative (INT8 + active LoRA)\n\nThe default 24-NFE canvas uses `MOSSQuantLoRADelivery (packed_bf16)`. With Blackwell Triton, replace that loader with `LoraLoaderBypassModelOnly` → `BlackwellPhaseOne (bypass=True, moss_situ=True, epilogue_mode=\"auto\")`. Keep the downstream AuraFlow, SLG and MOSS acceleration nodes. Do not chain the two LoRA paths.\n\nThe v2.0 benchmark of 7.41 s used RTX 5080, 896×1600, a style LoRA at 0.85 and `tcfg_15_reuse20` (20 NFE), not this canvas's default 24 NFE.\n\nRepo: https://github.com/lepetitprince716-prog/comfyui-blackwell-accel"
       ],
       "widgets_values_named": {
-        "text": "## RTX 50-Series Alternative (INT8 + active LoRA)\n\nThe default 24-NFE canvas uses `MOSSQuantLoRADelivery (reference_fp32)`. With Blackwell Triton, replace that loader with `LoraLoaderBypassModelOnly` → `BlackwellPhaseOne (bypass=True, moss_situ=True, epilogue_mode=\"auto\")`. Keep the downstream AuraFlow, SLG and MOSS acceleration nodes. Do not chain the two LoRA paths.\n\nThe v2.0 benchmark of 7.41 s used RTX 5080, 896×1600, a style LoRA at 0.85 and `tcfg_15_reuse20` (20 NFE), not this canvas's default 24 NFE.\n\nRepo: https://github.com/lepetitprince716-prog/comfyui-blackwell-accel"
+        "text": "## RTX 50-Series Alternative (INT8 + active LoRA)\n\nThe default 24-NFE canvas uses `MOSSQuantLoRADelivery (packed_bf16)`. With Blackwell Triton, replace that loader with `LoraLoaderBypassModelOnly` → `BlackwellPhaseOne (bypass=True, moss_situ=True, epilogue_mode=\"auto\")`. Keep the downstream AuraFlow, SLG and MOSS acceleration nodes. Do not chain the two LoRA paths.\n\nThe v2.0 benchmark of 7.41 s used RTX 5080, 896×1600, a style LoRA at 0.85 and `tcfg_15_reuse20` (20 NFE), not this canvas's default 24 NFE.\n\nRepo: https://github.com/lepetitprince716-prog/comfyui-blackwell-accel"
       },
       "color": "#233",
       "bgcolor": "#345"

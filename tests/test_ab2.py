@@ -96,6 +96,36 @@ class RestartedAB2MathTest(unittest.TestCase):
         )
         self.assertGreater(abs(float(out_norestart[0, 0]) - expected), 0.25)
 
+    def test_late_and_tail_caps_bound_only_their_own_steps(self):
+        try:
+            import torch
+        except ImportError:
+            self.skipTest("torch not installed")
+
+        # Steps .02, .04, .08, .16 guided, then .35, .35: every uncapped ratio is 1.0 except the last, 0.5.
+        sigmas = torch.tensor([1.0, 0.98, 0.94, 0.86, 0.70, 0.35, 0.0], dtype=torch.float64)
+        slopes = [1.0, 2.0, 4.0, 8.0, 16.0, 32.0]
+
+        def fake_model(x, sigma, **_kw):
+            s = float(sigma.flatten()[0])
+            v = slopes[min(range(6), key=lambda i: abs(float(sigmas[i]) - s))]
+            return x - sigma.view(-1, 1) * v
+
+        def run(**caps):
+            x = torch.zeros((1, 1), dtype=torch.float64)
+            return float(ab2.sample_restarted_ab2(fake_model, x, sigmas, cfg_cutoff_sigma=0.70, **caps))
+
+        def by_hand(weights):
+            steps = [0.02, 0.04, 0.08, 0.16, 0.35, 0.35]
+            return -sum(h * (v + w * (v - p)) for h, v, p, w in zip(steps, slopes, [0.0, *slopes], weights))
+
+        # Weights per step: none on the first and on the restart, .98 is early, .94 and .86 are late, .35 is the tail.
+        self.assertAlmostEqual(run(ratio_cap=0.25), by_hand([0, 0.25, 0.25, 0.25, 0, 0.25]), places=9)
+        self.assertAlmostEqual(run(ratio_cap=0.25, late_ratio_cap=1.0), by_hand([0, 0.25, 1, 1, 0, 0.25]), places=9)
+        self.assertAlmostEqual(run(ratio_cap=0.25, late_ratio_cap=1.0, tail_ratio_cap=0.125),
+                               by_hand([0, 0.25, 1, 1, 0, 0.125]), places=9)
+        self.assertAlmostEqual(run(ratio_cap=0.25, tail_ratio_cap=0.0), by_hand([0, 0.25, 0.25, 0.25, 0, 0]), places=9)
+
     def test_make_tail_dense_sigmas_tensor_returns_float32_schedule(self):
         try:
             import torch

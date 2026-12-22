@@ -531,6 +531,20 @@ def _paired_forward(block, hook, tables):
     return MethodType(type(block).forward, view)
 
 
+def _reserve_vram(patcher, groups):
+    """Free room for the packed adapters, idle models first. Returns their device, or None off CUDA."""
+    device = getattr(patcher, "load_device", None)
+    if device is None or device.type != "cuda":
+        return None
+    from comfy import model_management
+
+    need = sum(2 * (t.a.numel() + t.b.numel()) for terms in groups.values() for t in terms) + 512 * 1024 ** 2
+    if model_management.get_free_memory(device) < need:
+        current = [m for m in model_management.current_loaded_models if m.model is patcher]
+        model_management.free_memory(need, device, keep_loaded=current)
+    return device
+
+
 class Hooks:
     """One forward hook per physical linear, active only while the patcher is injected."""
 
@@ -547,10 +561,14 @@ class Hooks:
             raise RuntimeError("duplicate MOSS LoRA hook injection")
         self.called.clear()
         try:
+            device = _reserve_vram(patcher, self.groups)
             pairs = []
             for name, terms in self.groups.items():
                 module = patcher.model.get_submodule(name)
                 residual = self.branch_cls(terms)
+                if device is not None and isinstance(residual, PackedResidual):
+                    # Packing during the first forward breaks the graphs ComfyUI compiles for the blocks.
+                    residual._ensure_packed(device)
 
                 def hook(layer, args, kwargs, output, r=residual, key=name):
                     self.called.add(key)

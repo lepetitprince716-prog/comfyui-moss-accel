@@ -535,6 +535,36 @@ class LoRADeliveryTest(unittest.TestCase):
         res_grad.sum().backward()
         self.assertIsNotNone(out_grad.grad)
 
+    def test_injection_frees_room_and_packs_before_the_first_forward(self):
+        groups = {"qkv": self.terms(.75)["qkv"]}
+        self.module.qkv.to(torch.bfloat16)
+        x = self.x.to(torch.bfloat16)
+        lazy = delivery.PackedResidual(groups["qkv"])(None, (x,), self.module.qkv(x).detach())
+        current, idle = SimpleNamespace(model=self.patcher), SimpleNamespace(model=object())
+        need = 2 * sum(t.a.numel() + t.b.numel() for t in groups["qkv"]) + 512 * 1024 ** 2
+        for free, asked in ((need, []), (need - 1, [(need, [current])])):
+            calls = []
+            management = SimpleNamespace(
+                current_loaded_models=[idle, current], get_free_memory=lambda device: free,
+                free_memory=lambda size, device, keep_loaded: calls.append((size, keep_loaded)))
+            self.patcher.load_device = SimpleNamespace(type="cuda")
+            hooks = delivery.Hooks(groups, delivery.PackedResidual)
+            with (self.subTest(free=free),
+                  patch.dict(sys.modules, {"comfy": SimpleNamespace(model_management=management)}),
+                  patch.object(delivery.PackedResidual, "_ensure_packed", autospec=True) as pack):
+                hooks.inject(self.patcher)
+                pack.assert_called_once_with(hooks.active[0][1], self.patcher.load_device)
+                hooks.eject(self.patcher)
+                self.assertEqual(calls, asked)
+
+        # Packed ahead of time, the adapters give the output they gave when the first forward packed them.
+        with patch.object(delivery, "_reserve_vram", return_value=torch.device("cpu")):
+            hooks.inject(self.patcher)
+        self.addCleanup(hooks.eject, self.patcher)
+        self.assertIsNotNone(hooks.active[0][1].down)
+        with torch.no_grad():
+            self.assertTrue(torch.equal(self.module.qkv(x), lazy))
+
     def test_packed_bf16_addmm_matches_packed_and_releases_on_eject(self):
         terms = self.terms(.75)["qkv"]
         stack = [replace(t, slot=str(i), scale=t.scale * s)
@@ -655,7 +685,7 @@ class LoRADeliveryComfyTest(unittest.TestCase):
                              ("FLOAT", 1., -10., 10., .001))
         _, mode = schema["optional"]["mode"]
         self.assertEqual(mode["options"], ["reference_fp32", "packed_bf16", "packed_bf16_addmm", "fast_convrot_bake"])
-        self.assertEqual(mode["default"], "reference_fp32")
+        self.assertEqual(mode["default"], "packed_bf16")
         _, backup = schema["optional"]["backup_device"]
         self.assertEqual(backup["options"], ["gpu", "cpu_pinned"])
         self.assertEqual(backup["default"], "gpu")
@@ -692,7 +722,7 @@ class LoRADeliveryComfyTest(unittest.TestCase):
         cls = nodes.NODE_CLASS_MAPPINGS["MOSSQuantLoRADelivery"]
         with patch("folder_paths.get_full_path_or_raise", side_effect=lambda _, name: str(self.path.parent / name)):
             clone, = cls.execute(model, style=self.path.name, style_strength=-.5,
-                                 speed=speed.name, speed_strength=.25).result
+                                 speed=speed.name, speed_strength=.25, mode="reference_fp32").result
         codes, scale = linear.weight._qdata.clone(), linear.weight._params.scale.clone()
         original = linear(x)
         expected = original + F.linear(x, -.5 * torch.kron(w1, w2) + .25 * (b @ a))
@@ -733,7 +763,7 @@ class LoRADeliveryComfyTest(unittest.TestCase):
         save_file({stem + ".lora_A.weight": a, stem + ".lora_B.weight": b, stem + ".alpha": torch.tensor(4.)}, self.path)
         cls = nodes.NODE_CLASS_MAPPINGS["MOSSQuantLoRADelivery"]
         with patch("folder_paths.get_full_path_or_raise", return_value=str(self.path)) as resolve:
-            clone, = cls.execute(model, speed=self.path.name, speed_strength=.125).result
+            clone, = cls.execute(model, speed=self.path.name, speed_strength=.125, mode="reference_fp32").result
         resolve.assert_called_once_with("loras", self.path.name)
         self.assertEqual(clone.patches, {})
         self.assertEqual(model.injections, {})
