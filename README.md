@@ -227,7 +227,7 @@ ComfyUI 0.46, INT8 base, 32 prompts at one seed each, 1.0 to 1.4 megapixels. Tim
 | `moss_base_ab2_20nfe` | 20 | 3.4 s | 4.9 s | 10 of 32 | 23 of 62 |
 | `moss_base_ab2_17nfe` | 17 | 2.9 s | 4.1 s | 18 of 32 | 14 of 63 |
 
-Fine detail at 17 NFE was level with 24. Small lettering can still break at 17 where 24 keeps it readable.
+Fine detail at 17 NFE is slightly softer than at 24, and small lettering can break at 17 where 24 keeps it readable. This version prepares the adapters again for every picture, which adds about 0.3 to 1 s to the times with LoRAs.
 
 ## Custom
 
