@@ -297,6 +297,7 @@ class PackedResidual(Residual):
 
     def __init__(self, terms):
         super().__init__(terms)
+        self.packed = None
         self.clear()
 
     def clear(self):
@@ -307,24 +308,35 @@ class PackedResidual(Residual):
         self.covered = {}
         self._disjoint = False
 
-    def _ensure_packed(self, device):
-        if device == self.device:
-            return
+    def _pack(self):
         by_slice = defaultdict(list)
         lokr = []
         for term in sorted(self.terms, key=lambda t: (t.start, t.length)):
             if term.lokr:
-                w1 = (term.a.float() * term.scale).bfloat16().contiguous().to(device)
-                lokr.append((term, w1, term.b.to(device, torch.bfloat16).contiguous()))
+                w1 = (term.a.float() * term.scale).bfloat16().contiguous()
+                lokr.append((term, w1, term.b.bfloat16().contiguous()))
             else:
                 by_slice[(term.start, term.length)].append(term)
         # Down ranks must follow the same order as the grouped up projections.
         ranks = [t.a.bfloat16() for terms in by_slice.values() for t in terms]
-        down = torch.cat(ranks).to(device) if ranks else None
+        down = torch.cat(ranks) if ranks else None
         factors = [
-            (start, torch.cat([(t.b.float() * t.scale).bfloat16() for t in terms], dim=1).to(device))
+            (start, torch.cat([(t.b.float() * t.scale).bfloat16() for t in terms], dim=1))
             for (start, _), terms in by_slice.items()
         ]
+        return tuple(by_slice), down, factors, lokr
+
+    def _ensure_packed(self, device):
+        if device == self.device:
+            return
+        packed = self.packed or self._pack()
+        if device.type == "cuda":
+            # Scaling and joining the ranks costs more than the upload: keep the result in RAM between samplings.
+            self.packed = packed
+        by_slice, down, factors, lokr = packed
+        down = None if down is None else down.to(device, non_blocking=True)
+        factors = [(start, b.to(device, non_blocking=True)) for start, b in factors]
+        lokr = [(t, w1.to(device, non_blocking=True), w2.to(device, non_blocking=True)) for t, w1, w2 in lokr]
         # Check each family separately: one QKV LoRA may cover three split LoKr slices.
         self._disjoint = (_is_disjoint_slices(by_slice)
                           and _is_disjoint_slices((t.start, t.length) for t, _, _ in lokr))
@@ -551,6 +563,7 @@ class Hooks:
     def __init__(self, groups, branch_cls=Residual):
         self.groups = groups
         self.branch_cls = branch_cls
+        self.residuals = {}
         self.active = []
         self.called = set()
         self.paired = []
@@ -565,7 +578,9 @@ class Hooks:
             pairs = []
             for name, terms in self.groups.items():
                 module = patcher.model.get_submodule(name)
-                residual = self.branch_cls(terms)
+                residual = self.residuals.get(name)
+                if residual is None or residual.terms is not terms:
+                    residual = self.residuals[name] = self.branch_cls(terms)
                 if device is not None and isinstance(residual, PackedResidual):
                     # Packing during the first forward breaks the graphs ComfyUI compiles for the blocks.
                     residual._ensure_packed(device)

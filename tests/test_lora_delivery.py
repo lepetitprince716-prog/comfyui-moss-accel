@@ -565,6 +565,31 @@ class LoRADeliveryTest(unittest.TestCase):
         with torch.no_grad():
             self.assertTrue(torch.equal(self.module.qkv(x), lazy))
 
+    def test_a_second_injection_reuses_the_scaled_factors(self):
+        terms = self.terms(.75)["qkv"]
+        hooks = delivery.Hooks({"qkv": terms}, delivery.PackedResidual)
+        self.addCleanup(hooks.eject, self.patcher)
+        cuda = SimpleNamespace(type="cuda")
+        with (patch.object(delivery, "_reserve_vram", return_value=cuda),
+              patch.object(torch.Tensor, "to", lambda t, *_, **__: t.clone()),
+              patch.object(torch.version, "cuda", None),
+              patch.object(delivery.PackedResidual, "_pack", autospec=True, side_effect=delivery.PackedResidual._pack) as pack):
+            hooks.inject(self.patcher)
+            first = hooks.active[0][1]
+            uploaded = weakref.ref(first.down)
+            down = first.down.clone()
+            hooks.eject(self.patcher)
+            self.assertIsNone(uploaded())
+            hooks.inject(self.patcher)
+            self.assertIs(hooks.active[0][1], first)
+            self.assertTrue(torch.equal(first.down, down))
+            pack.assert_called_once()
+            hooks.eject(self.patcher)
+            # Other terms under the same layer name must not get the old factors.
+            hooks.groups["qkv"] = [replace(t, b=t.b * 2) for t in terms]
+            hooks.inject(self.patcher)
+            self.assertIsNot(hooks.active[0][1], first)
+
     def test_packed_bf16_addmm_matches_packed_and_releases_on_eject(self):
         terms = self.terms(.75)["qkv"]
         stack = [replace(t, slot=str(i), scale=t.scale * s)
