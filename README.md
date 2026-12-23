@@ -223,6 +223,7 @@ ComfyUI 0.46, INT8 base, 32 prompts at one seed each, 1.0 to 1.4 megapixels. Tim
 
 | Workflow | NFE | Sampling | Sampling with two LoRAs | Usable without repair | Broken hands |
 |---|---:|---:|---:|---:|---:|
+| Original, 50 steps | 100 | 17.2 s | 23.0 s | — | — |
 | `moss_base_ab2_24nfe` | 24 | 4.1 s | 5.9 s | 22 of 32 | 10 of 60 |
 | `moss_base_ab2_20nfe` | 20 | 3.4 s | 4.9 s | 10 of 32 | 23 of 62 |
 | `moss_base_ab2_17nfe` | 17 | 2.9 s | 4.1 s | 18 of 32 | 14 of 63 |
@@ -231,7 +232,7 @@ Fine detail at 17 NFE is slightly softer than at 24, and small lettering can bre
 
 ## Custom
 
-With `preset` set to `custom`, four optional inputs take effect. `exact` reads `pattern` as the whole run, one letter per step, and ignores `warmup`; if the sampler runs another number of steps, every step runs full CFG. Any other preset ignores all four.
+With `preset` set to `custom`, four optional inputs take effect. `exact` reads `pattern` as the whole run, one letter per step and 6 to 32 letters, and ignores `warmup`; if the sampler runs another number of steps, every step runs full CFG. Any other preset ignores all four.
 
 | Input | Values | Meaning |
 |---|---|---|
@@ -240,7 +241,7 @@ With `preset` set to `custom`, four optional inputs take effect. `exact` reads `
 | `skip_mode` | `hold`, `linear` | An `S` step repeats the last prediction, or extrapolates the last two over sigma. |
 | `cache_space` | `x0`, `v` | Hold and reuse guidance on the denoised prediction, or on the flow velocity. |
 
-Every plan keeps the last step full and never skips the step before it. Invalid input is refused when the node runs, with the reason in the error.
+A `custom` plan always keeps the last step full and never skips the step before it. Invalid input is refused when the node runs, with the reason in the error.
 
 `x0` is the default. Under a deterministic first-order sampler such as `euler`, holding `x0` and holding `v` give the same trajectory. Under `er_sde`, which adds noise at every step, a held velocity carries that noise into the prediction and a held `x0` does not.
 
@@ -248,7 +249,7 @@ Every plan keeps the last step full and never skips the step before it. Invalid 
 
 `N` is a positive-only step with no guidance at all: the negative branch is taken equal to the positive one, so the step's CFG output is the positive prediction. It costs one forward, like `C`, and touches neither the guidance a `C` step reuses nor the predictions an `S` step extrapolates from. For that reason `N` and `S` cannot share a pattern: an `S` step would extrapolate from negative branches that were never evaluated.
 
-Under a sampler that injects fresh noise at every step (`er_sde`), the guidance of neighbouring steps is only weakly related (`r ≈ 0.15`), and carrying the last one forward on a partial-denoise pass adds more error than leaving guidance out. On a full-denoise pass, however, guidance still decides subject identity: with warmup `0.32`, patterns `NF`, `NNF` and `NNNF` swapped the person in the image (cell `12` above). Keep `N` for partial-denoise passes only.
+Under a sampler that injects fresh noise at every step (`er_sde`), the guidance of neighbouring steps is only weakly related (`r ≈ 0.15`), and carrying the last one forward on a partial-denoise pass adds more error than leaving guidance out. On a full-denoise pass, however, guidance still decides subject identity: with warmup `0.32`, patterns `NF`, `NNF` and `NNNF` swapped the person in the image (cell `12` above). In `custom`, keep `N` for partial-denoise passes only.
 
 ## Partial denoise
 
