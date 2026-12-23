@@ -1,11 +1,13 @@
 # comfyui-moss-accel
 
-Run MOSS-Image in ComfyUI with fewer DiT forwards, without retraining.\
+Run MOSS-Image in ComfyUI with fewer DiT forwards, on the original model files.\
 Includes slim Qwen3.5-9B text encoder loaders for 7.94 GB W8A16 and 4.93 GB W4A8/FP8 checkpoints.
 
 [简体中文](README.zh-CN.md) · [Workflows](#example-workflows) · [Benchmarks](#measured) · [Figures on Hugging Face](https://huggingface.co/kefallrain/comfyui-moss-accel) · [Apache-2.0](LICENSE)
 
-**RTX 5080: 16.20 s → 10.58 s median** over 14 matched prompt/seed cases in ComfyUI v0.46.0. The two-pass `fast` + `refine` workflow (25 + 7 steps) took **34.7% less time** than the plain sampler (25 + 9 steps), equivalent to **53.1% higher throughput**. Decoded images retained **0.985×** baseline sharpness; same-seed RGB relative L2 was **0.0645**.
+**RTX 5080, MOSS-Image-Base INT8: ?? s → ?? s** median sampling time, from the original 50 steps to [17 NFE + Guide LoRA](#17-nfe--guide-lora). In a blind comparison against the 24-NFE workflow it was preferred in 49 of 64 votes. It needs one extra file, a 149 MB LoRA.
+
+**RTX 5080, MOSS-Image two-pass: 16.20 s → 10.58 s** median over 14 matched prompt/seed cases in ComfyUI v0.46.0. The two-pass `fast` + `refine` workflow (25 + 7 steps) took **34.7% less time** than the plain sampler (25 + 9 steps), equivalent to **53.1% higher throughput**. Decoded images retained **0.985×** baseline sharpness; same-seed RGB relative L2 was **0.0645**.
 
 ## Quickstart
 
@@ -15,12 +17,15 @@ Built for the ComfyUI `v0.46.0` V3 node API, with no extra `pip` packages. From 
 git clone https://github.com/lepetitprince716-prog/comfyui-moss-accel.git ComfyUI/custom_nodes/comfyui-moss-accel
 ```
 
-Restart ComfyUI, then open the [two-pass canvas workflow](workflows/moss_accel_two_pass.json). Select your own model files in the loader nodes before running it; this repository does not ship weights.
+Restart ComfyUI, then pick a workflow and select your own model files in the loader nodes. This repository does not ship weights.
+
+- **MOSS-Image-Base:** put [moss_base_guide_r32.safetensors](https://huggingface.co/kefallrain/comfyui-moss-accel/resolve/main/loras/moss_base_guide_r32.safetensors) in `ComfyUI/models/loras` and open [moss_base_guide_17nfe.json](workflows/moss_base_guide_17nfe.json).
+- **MOSS-Image with an upscale pass:** open [moss_accel_two_pass.json](workflows/moss_accel_two_pass.json).
 
 To use the node in an existing graph, place **MOSS-Image Accelerate** on the `MODEL` line just before the sampler:
 
 ```text
-UNETLoader -> (MOSSQuantLoRADelivery) -> ModelSamplingAuraFlow -> MOSS-Image Accelerate -> KSampler
+UNETLoader -> (LoraLoaderModelOnly) -> ModelSamplingAuraFlow -> MOSS-Image Accelerate -> KSampler
 ```
 
 ### Optional slim Qwen3.5-9B text encoder loaders
@@ -35,9 +40,11 @@ Each sampling logs one line, for example:
 `MOSS-Image Accelerate: preset fast, 25 steps (coverage 1.00, 25.00 equivalent steps), plan FFFFFFFFFCSFCSFCSFCSFCSFF, forwards 35 of 50 (plan 35), served F15 C5 S5`.
 `coverage` is the share of the model's whole schedule the run covers; see [Partial denoise](#partial-denoise).
 
-### Optional LoRA and LoKr delivery on quantized models
+### LoRA and LoKr on quantized models
 
-Use **MOSS Quant LoRA Delivery** (`MOSSQuantLoRADelivery`) on the `MODEL` line instead of merging the same adapters with `LoraLoaderModelOnly`. The `style`, `speed`, and `character` slots take `.safetensors` files from ComfyUI's `loras` folder, each with its own signed strength. `(none)` and strength `0` skip the slot entirely. The node targets diffusion linear layers, ignores text-encoder tensors and reports unsupported or unmapped diffusion tensors as errors.
+For LoRAs, use ComfyUI's `LoraLoaderModelOnly`, one node per file. The Base canvases at 17, 20, 24 and 33 NFE include it, bypassed by default. With two LoRAs at 17 NFE on an RTX 5080, sampling takes `?? s`, against `?? s` with the node below. In a blind comparison on 12 scenes the pictures were no worse. The first picture after a change of LoRAs takes about 1 s longer.
+
+??LOKR The `style`, `speed`, and `character` slots take `.safetensors` files from ComfyUI's `loras` folder, each with its own signed strength. `(none)` and strength `0` skip the slot entirely. The node targets diffusion linear layers, ignores text-encoder tensors and reports unsupported or unmapped diffusion tensors as errors.
 
 All modes can mix LoRA and LoKr on the same layer or QKV slice. LoKr requires two full matrices (`lokr_w1`, `lokr_w2`). Only the slot strength scales them. The three residual modes apply them directly to activations without changing the base weights.
 
@@ -53,13 +60,14 @@ If DynamicVRAM pages the weights, start ComfyUI with `--disable-dynamic-vram` an
 
 Use the canvas JSONs in the editor and the `.api.json` files with the prompt API. NFE counts DiT forwards, not sampler steps.
 
-For **MOSS-Image-Base**, start with `tcfg_20` (20 Euler steps, 33 NFE). This is the training-free reference. For speed, use the 17-NFE canvas. It takes less time than the 20-NFE one and [more of its pictures were usable](#17-nfe-on-an-rtx-5080). Restarted AB2 at 20 NFE is a speed comparison: hands and lettering can change even at the same seed.
+For **MOSS-Image-Base**, start with [17 NFE + Guide LoRA](#17-nfe--guide-lora). It is as fast as plain 17 NFE and draws finer detail than 24 NFE. Use plain 17 NFE if you want your own negative prompt or no extra weights. `tcfg_20` (20 Euler steps, 33 NFE) is the training-free reference. Restarted AB2 at 20 NFE is a speed comparison: hands and lettering can change even at the same seed.
 
 | Recipe | Canvas | API | Bundled preset and steps |
 |---|---|---|---|
 | MOSS-Image two-pass | [JSON](workflows/moss_accel_two_pass.json) | [JSON](workflows/moss_accel_two_pass.api.json) | `fast` (25) → `refine` (7) |
 | Base-50 two-pass, 2 MP | [JSON](workflows/moss_base50_fast50_two_pass.json) | [JSON](workflows/moss_base50_fast50_two_pass.api.json) | `fast_50` (50) → `refine` (9) |
 | OPD poster (SFT-only legacy) | [JSON](workflows/moss_opd12_refine7_poster.json) | [JSON](workflows/moss_opd12_refine7_poster.api.json) | 12-step distilled pass at CFG 1 → `refine` (7) |
+| **Base 17 NFE + Guide LoRA** | [JSON](workflows/moss_base_guide_17nfe.json) | [JSON](workflows/moss_base_guide_17nfe.api.json) | `moss_base_guide_r32.safetensors`, 13 steps / 17 NFE (~5.9×) |
 | **Base training-free reference** | [JSON](workflows/moss_base_tcfg20.json) | [JSON](workflows/moss_base_tcfg20.api.json) | `tcfg_20`, 20 steps / 33 NFE (~3.0×) |
 | **Turbo v1.3 template** | [JSON](workflows/moss_base_turbo_v13_8nfe.json) | [JSON](workflows/moss_base_turbo_v13_8nfe.api.json) | 8 Euler steps / 8 NFE, `tail_dense`, shift 5, power 1.4 |
 | Base restarted AB2 (4× sweet spot) | [JSON](workflows/moss_base_ab2_24nfe.json) | [JSON](workflows/moss_base_ab2_24nfe.api.json) | `tcfg_15`, 15 steps / 24 NFE (~4.0×) |
@@ -120,6 +128,15 @@ The 20- and 24-NFE Base workflows use `tcfg_15_reuse20` and `tcfg_15`, respectiv
 The 17-NFE workflow runs 7 guided and 3 unguided steps: `MOSSImageAccelerate` on `exact` with `FFFFFFFNNN`, the sigmas in ComfyUI's `ManualSigmas`, and `MOSSRestartedAB2Sampler(cfg_cutoff_sigma=0.7532, ratio_cap=0.25, late_ratio_cap=1.0, tail_ratio_cap=0.5)`. Change them together or not at all.
 
 `late_ratio_cap` and `tail_ratio_cap` are optional bounds for short grids whose steps widen below sigma `0.95`. The first replaces `ratio_cap` on guided steps that start below `0.95`, the second after guidance ends. Both default to `-1`, which keeps `ratio_cap` for the whole run.
+
+### 17 NFE + Guide LoRA
+
+`moss_base_guide_17nfe` runs 13 steps in 17 forwards. With CFG, a step costs two forwards. The Guide LoRA, [moss_base_guide_r32.safetensors](https://huggingface.co/kefallrain/comfyui-moss-accel/resolve/main/loras/moss_base_guide_r32.safetensors) (149 MB), carries the effect of CFG 3.0 with SLG on block 22, so nine of the 13 steps need only one. The other four, early in the run where the composition is set, add a CFG of 1.45.
+
+- Keep the Guide LoRA at strength 1.0 and `CFGGuider` at 1.0. Leave out `MOSSImageAccelerate`.
+- `CFGOverride(cfg=1.45, start_percent=0.07, end_percent=0.336)` picks its four steps from the values in `ManualSigmas`. Change neither alone. The node ships with ComfyUI; update ComfyUI if it is missing.
+- Keep the negative prompt of the workflow. The LoRA was trained with it, and another text only reaches the four CFG steps.
+- Add style LoRAs trained on MOSS-Image-Base after the Guide LoRA. The canvas has two loader nodes for them, bypassed by default. In the API file, insert them between nodes `2` and `10`. The run stays at 17 NFE.
 
 Sampling time follows the forward count closely, since a forward is almost all of a step. [Measured](#measured) has the times and the image checks.
 
@@ -219,16 +236,26 @@ Against the alternatives on the same base: Apache-2.0 and zero-training, with no
 
 #### 17 NFE on an RTX 5080
 
-ComfyUI 0.46, INT8 base, 32 prompts at one seed each, 1.0 to 1.4 megapixels. Times are the median for the sampler node. Pictures were judged at full size with the workflow hidden.
+ComfyUI 0.46, INT8 base, 32 scenes at one seed each, 1.0 to 1.4 megapixels. Times are medians for the sampler node, with LoRAs in `LoraLoaderModelOnly`.
 
-| Workflow | NFE | Sampling | Sampling with two LoRAs | Usable without repair | Broken hands |
+| Workflow | NFE | Sampling | With two style LoRAs | Usable without repair | Broken hands |
 |---|---:|---:|---:|---:|---:|
-| Original, 50 steps | 100 | 17.2 s | 23.0 s | — | — |
-| `moss_base_ab2_24nfe` | 24 | 4.1 s | 5.9 s | 22 of 32 | 10 of 60 |
-| `moss_base_ab2_20nfe` | 20 | 3.4 s | 4.9 s | 10 of 32 | 23 of 62 |
-| `moss_base_ab2_17nfe` | 17 | 2.9 s | 4.1 s | 18 of 32 | 14 of 63 |
+| Original, 50 steps | 100 | ?? s | ?? s | 17 of 32 | 20 of 123 |
+| `moss_base_ab2_24nfe` | 24 | ?? s | ?? s | 12 of 32 | 31 of 117 |
+| `moss_base_ab2_17nfe` | 17 | ?? s | ?? s | 13 of 32 | 36 of 123 |
+| **`moss_base_guide_17nfe`** | 17 | **?? s** | **?? s** | **18 of 32** | 29 of 123 |
 
-Fine detail at 17 NFE is slightly softer than at 24, and small lettering can break at 17 where 24 keeps it readable. This version prepares the adapters again for every picture, which adds about 0.3 to 1 s to the times with LoRAs.
+Two vision-model judges rated each picture at full size without knowing its workflow. A picture counts as usable when both agree. Hand counts add up both judges. 12 of the 32 scenes use two style LoRAs.
+
+Which picture would you keep? 64 votes for each pair:
+
+| 17 NFE + Guide LoRA against | Better | Same | Worse |
+|---|---:|---:|---:|
+| Original, 50 steps | 47 | 0 | 17 |
+| 24 NFE | 49 | 1 | 14 |
+| 17 NFE | 50 | 0 | 14 |
+
+17 of the 32 scenes were also used while the recipe was being tuned. On the other 15 it still led: 20 to 10 against 50 steps and 23 to 6 against 24 NFE. A second test used 40 new prompts at two seeds. There it won 65 of 80 pairs against 24 NFE. Against 50 steps, compared on 21 pairs, the two were about even: 10 better, 4 the same, 7 worse. In the pictures with lettering, the judges rated 117 of 132 words correct, against 95 of 132 at 24 NFE.
 
 ## Custom
 
@@ -272,9 +299,15 @@ KSampler at `denoise` 0.35 and 7 steps cuts the last 7 steps of a 20-step grid (
 - **Partial denoise only for `refine`**: Using `refine` (`N` steps) on a full-denoise first pass changes who or what appears in the image.
 - **Calibration scope & NaNs**: The presets were calibrated on MOSS-Image (`int8` ConvRot) with `er_sde`; other flow-matching models or samplers run the same plan without separate tuning. The node does not check outputs for `NaN`; a bad step spreads to the steps that reuse it.
 
+- **Guide LoRA**: for MOSS-Image-Base only. MOSS-Image-SFT, img2img and upscale passes are untested. Guidance strength and the negative prompt are fixed. The same seed gives a different composition from the other workflows. Hands break about as often as at 24 NFE and more often than at 50 steps. With two style LoRAs the lead over 24 NFE is smaller: figures can come closer to the camera and an action can be missed.
+
 ## Going back
 
 Set `preset` to `off`, or bypass the node. Nothing is stored outside the sampling run.
+
+## Acknowledgements
+
+The Guide LoRA follows [Efficient Distillation of Classifier-Free Guidance using Adapters](https://arxiv.org/abs/2503.07274) (Adapter Guidance Distillation), which trains a small adapter to carry the guidance, and takes ideas from [LongLive-Plug](https://arxiv.org/abs/2609.38154). The base model is [MOSS-Image-Base](https://huggingface.co/OpenMOSS-Team/MOSS-Image-Base) by OpenMOSS, Apache-2.0.
 
 ## Tests
 

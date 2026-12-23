@@ -1,6 +1,6 @@
 {
-  "last_node_id": 14,
-  "last_link_id": 13,
+  "last_node_id": 15,
+  "last_link_id": 14,
   "nodes": [
     {
       "id": 1,
@@ -61,18 +61,18 @@
     },
     {
       "id": 2,
-      "type": "MOSSQuantLoRADelivery",
+      "type": "LoraLoaderModelOnly",
       "pos": [
         900,
         620
       ],
       "size": [
-        340,
-        226
+        320,
+        82
       ],
       "flags": {},
       "order": 1,
-      "mode": 0,
+      "mode": 4,
       "inputs": [
         {
           "localized_name": "model",
@@ -81,68 +81,85 @@
           "link": 1
         },
         {
-          "localized_name": "style",
-          "name": "style",
+          "localized_name": "lora_name",
+          "name": "lora_name",
           "type": "COMBO",
           "link": null,
           "widget": {
-            "name": "style"
+            "name": "lora_name"
           }
         },
         {
-          "localized_name": "style_strength",
-          "name": "style_strength",
+          "localized_name": "strength_model",
+          "name": "strength_model",
           "type": "FLOAT",
           "link": null,
           "widget": {
-            "name": "style_strength"
+            "name": "strength_model"
           }
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "MODEL",
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            14
+          ]
+        }
+      ],
+      "title": "Optional Base Style LoRA (bypassed)",
+      "properties": {
+        "Node name for S&R": "LoraLoaderModelOnly"
+      },
+      "widgets_values": [
+        "style_lora.safetensors",
+        0.95
+      ],
+      "widgets_values_named": {
+        "lora_name": "style_lora.safetensors",
+        "strength_model": 0.95
+      }
+    },
+    {
+      "id": 15,
+      "type": "LoraLoaderModelOnly",
+      "pos": [
+        900,
+        750
+      ],
+      "size": [
+        320,
+        82
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 4,
+      "inputs": [
+        {
+          "localized_name": "model",
+          "name": "model",
+          "type": "MODEL",
+          "link": 14
         },
         {
-          "localized_name": "speed",
-          "name": "speed",
+          "localized_name": "lora_name",
+          "name": "lora_name",
           "type": "COMBO",
           "link": null,
           "widget": {
-            "name": "speed"
+            "name": "lora_name"
           }
         },
         {
-          "localized_name": "speed_strength",
-          "name": "speed_strength",
+          "localized_name": "strength_model",
+          "name": "strength_model",
           "type": "FLOAT",
           "link": null,
           "widget": {
-            "name": "speed_strength"
+            "name": "strength_model"
           }
-        },
-        {
-          "localized_name": "character",
-          "name": "character",
-          "type": "COMBO",
-          "link": null,
-          "widget": {
-            "name": "character"
-          }
-        },
-        {
-          "localized_name": "character_strength",
-          "name": "character_strength",
-          "type": "FLOAT",
-          "link": null,
-          "widget": {
-            "name": "character_strength"
-          }
-        },
-        {
-          "localized_name": "mode",
-          "name": "mode",
-          "type": "COMBO",
-          "link": null,
-          "widget": {
-            "name": "mode"
-          },
-          "shape": 7
         }
       ],
       "outputs": [
@@ -155,27 +172,17 @@
           ]
         }
       ],
-      "title": "Optional Base Style LoRA (INT8-safe parallel)",
+      "title": "Optional Second Base Style LoRA (bypassed)",
       "properties": {
-        "Node name for S&R": "MOSSQuantLoRADelivery"
+        "Node name for S&R": "LoraLoaderModelOnly"
       },
       "widgets_values": [
-        "(none)",
-        1.0,
-        "(none)",
-        1.0,
-        "(none)",
-        1.0,
-        "packed_bf16"
+        "style_lora_2.safetensors",
+        0.95
       ],
       "widgets_values_named": {
-        "style": "(none)",
-        "style_strength": 1.0,
-        "speed": "(none)",
-        "speed_strength": 1.0,
-        "character": "(none)",
-        "character_strength": 1.0,
-        "mode": "packed_bf16"
+        "lora_name": "style_lora_2.safetensors",
+        "strength_model": 0.95
       }
     },
     {
@@ -190,7 +197,7 @@
         82
       ],
       "flags": {},
-      "order": 2,
+      "order": 3,
       "mode": 0,
       "inputs": [
         {
@@ -254,7 +261,7 @@
         130
       ],
       "flags": {},
-      "order": 3,
+      "order": 4,
       "mode": 0,
       "inputs": [
         {
@@ -339,7 +346,7 @@
         58
       ],
       "flags": {},
-      "order": 4,
+      "order": 5,
       "mode": 0,
       "inputs": [
         {
@@ -386,7 +393,7 @@
         58
       ],
       "flags": {},
-      "order": 5,
+      "order": 6,
       "mode": 0,
       "inputs": [
         {
@@ -432,7 +439,7 @@
         200
       ],
       "flags": {},
-      "order": 6,
+      "order": 7,
       "mode": 0,
       "inputs": [
         {
@@ -486,7 +493,7 @@
         180
       ],
       "flags": {},
-      "order": 7,
+      "order": 8,
       "mode": 0,
       "inputs": [
         {
@@ -540,7 +547,7 @@
         106
       ],
       "flags": {},
-      "order": 8,
+      "order": 9,
       "mode": 0,
       "inputs": [
         {
@@ -608,7 +615,7 @@
         154
       ],
       "flags": {},
-      "order": 9,
+      "order": 10,
       "mode": 0,
       "inputs": [
         {
@@ -708,7 +715,7 @@
         262
       ],
       "flags": {},
-      "order": 10,
+      "order": 11,
       "mode": 0,
       "inputs": [
         {
@@ -835,7 +842,7 @@
         46
       ],
       "flags": {},
-      "order": 11,
+      "order": 12,
       "mode": 0,
       "inputs": [
         {
@@ -878,7 +885,7 @@
         270
       ],
       "flags": {},
-      "order": 12,
+      "order": 13,
       "mode": 0,
       "inputs": [
         {
@@ -921,7 +928,7 @@
         340
       ],
       "flags": {},
-      "order": 13,
+      "order": 14,
       "mode": 0,
       "inputs": [],
       "outputs": [],
@@ -930,10 +937,10 @@
         "cwc_role": "guide"
       },
       "widgets_values": [
-        "# Base • Training-free reference\n\n20 Euler steps: 13 full CFG + 7 positive-only (33 NFE). No speed LoRA required.\n\nSelect the Base INT8 model, Row-W8A16 text encoder and FLUX.2 VAE. For a style or character LoRA, use the corresponding slot in **MOSS Quant LoRA Delivery**. Leave **speed** empty.\n\nKeep the same seed, resolution and prompt when comparing details such as hands and lettering."
+        "# Base • Training-free reference\n\n20 Euler steps: 13 full CFG + 7 positive-only (33 NFE). No speed LoRA required.\n\nSelect the Base INT8 model, Row-W8A16 text encoder and FLUX.2 VAE. To add LoRAs trained on MOSS-Image-Base, enable one or both LoRA loader nodes.\n\nKeep the same seed, resolution and prompt when comparing details such as hands and lettering."
       ],
       "widgets_values_named": {
-        "text": "# Base • Training-free reference\n\n20 Euler steps: 13 full CFG + 7 positive-only (33 NFE). No speed LoRA required.\n\nSelect the Base INT8 model, Row-W8A16 text encoder and FLUX.2 VAE. For a style or character LoRA, use the corresponding slot in **MOSS Quant LoRA Delivery**. Leave **speed** empty.\n\nKeep the same seed, resolution and prompt when comparing details such as hands and lettering."
+        "text": "# Base • Training-free reference\n\n20 Euler steps: 13 full CFG + 7 positive-only (33 NFE). No speed LoRA required.\n\nSelect the Base INT8 model, Row-W8A16 text encoder and FLUX.2 VAE. To add LoRAs trained on MOSS-Image-Base, enable one or both LoRA loader nodes.\n\nKeep the same seed, resolution and prompt when comparing details such as hands and lettering."
       },
       "color": "#432",
       "bgcolor": "#653"
@@ -950,7 +957,7 @@
     ],
     [
       2,
-      2,
+      15,
       0,
       3,
       0,
@@ -1043,6 +1050,14 @@
       13,
       0,
       "IMAGE"
+    ],
+    [
+      14,
+      2,
+      0,
+      15,
+      0,
+      "MODEL"
     ]
   ],
   "groups": [

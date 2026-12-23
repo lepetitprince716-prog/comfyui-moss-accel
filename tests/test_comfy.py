@@ -60,10 +60,12 @@ class ComfyRunsInCI(unittest.TestCase):
 
 @unittest.skipIf(SKIP, SKIP or "")
 class WorkflowSchemaInComfyTest(unittest.TestCase):
-    def test_every_workflow_uses_valid_comfyui_widget_values(self):
+    @staticmethod
+    def workflow_nodes():
         from comfy_extras.nodes_custom_sampler import (
             BasicGuider,
             CFGGuider,
+            CFGOverride,
             KSamplerSelect,
             ManualSigmas,
             RandomNoise,
@@ -74,12 +76,15 @@ class WorkflowSchemaInComfyTest(unittest.TestCase):
         from comfy_extras.nodes_model_advanced import ModelSamplingAuraFlow
         from comfy_extras.nodes_slg import SkipLayerGuidanceDiTSimple
 
+        # Load only the stock extras that appear in the shipped examples.
+        extras = (BasicGuider, CFGGuider, CFGOverride, KSamplerSelect, ManualSigmas, RandomNoise, SamplerCustomAdvanced,
+                  EmptyFlux2LatentImage, ImageCompare, ModelSamplingAuraFlow, SkipLayerGuidanceDiTSimple)
+        return nodes.NODE_CLASS_MAPPINGS | {cls.__name__: cls for cls in extras}
+
+    def test_every_workflow_uses_valid_comfyui_widget_values(self):
         from test_workflows import check_workflow_widgets
 
-        # Load only the stock extras that appear in the shipped examples.
-        extras = (BasicGuider, CFGGuider, KSamplerSelect, ManualSigmas, RandomNoise, SamplerCustomAdvanced,
-                  EmptyFlux2LatentImage, ImageCompare, ModelSamplingAuraFlow, SkipLayerGuidanceDiTSimple)
-        node_classes = nodes.NODE_CLASS_MAPPINGS | {cls.__name__: cls for cls in extras}
+        node_classes = self.workflow_nodes()
 
         def visible_inputs(class_type):
             schema = node_classes[class_type].INPUT_TYPES()
@@ -315,6 +320,26 @@ class ComfyTest(unittest.TestCase):
         p = plan.plan_steps(15, plan.PRESETS["fast"])
         self.assertEqual(len(recorder.calls), plan.forward_count(p))
         self.assert_calls_follow(recorder, p)
+
+    def test_guide_workflow_runs_17_forwards(self):
+        import test_workflows as workflows
+
+        api = workflows.load_workflow(workflows.WORKFLOW_DIR / "moss_base_guide_17nfe.api.json")
+        classes = WorkflowSchemaInComfyTest.workflow_nodes()
+
+        def run(class_type, **links):
+            node = classes[class_type]
+            result = getattr(node(), node.FUNCTION)(**workflows.single_node(api, class_type)[1]["inputs"] | links)
+            return getattr(result, "result", result)[0]
+
+        model, recorder = self.recorded()
+        for class_type in ("ModelSamplingAuraFlow", "SkipLayerGuidanceDiTSimple", "CFGOverride"):
+            model = run(class_type, model=model)
+        guider = run("CFGGuider", model=model, positive=self.cond, negative=self.neg)
+        guider.sample(self.noise.clone(), self.latent, run("MOSSRestartedAB2Sampler"), run("ManualSigmas"),
+                      disable_pbar=True, seed=1)
+        self.assertEqual([branches for _, branches in recorder.steps()], [(0,)] * 2 + [(0, 1)] * 4 + [(0,)] * 7)
+        self.assertEqual(len(recorder.calls), 17)
 
     def test_cfg_1_does_no_guidance_so_every_step_runs_in_full(self):
         # ComfyUI leaves the negative prompt out at CFG 1: nothing to save, and a distilled few-step recipe has

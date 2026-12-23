@@ -1,11 +1,13 @@
 # comfyui-moss-accel
 
-在 ComfyUI 中以更少的 DiT forward 运行 MOSS-Image，无需重新训练。\
+在 ComfyUI 中以更少的 DiT forward 运行 MOSS-Image，直接使用原版模型文件。\
 附带精简版 Qwen3.5-9B text encoder 的加载节点，支持 7.94 GB W8A16 与 4.93 GB W4A8/FP8 checkpoint。
 
 [English](README.md) · [示例工作流](#示例工作流) · [实测数据](#实测数据) · [Hugging Face 上的对比图](https://huggingface.co/kefallrain/comfyui-moss-accel) · [Apache-2.0](LICENSE)
 
-**RTX 5080：中位耗时 16.20 s → 10.58 s**，取自 ComfyUI v0.46.0 下 14 组提示词与 seed 相同的对照。两段式 `fast` + `refine` 工作流（25 + 7 步）比原版采样（25 + 9 步）**耗时减少 34.7%**，相当于**吞吐提高 53.1%**。解码后图像的锐度为 baseline 的 **0.985×**，同 seed 的 RGB 相对 L2 为 **0.0645**。
+**RTX 5080，MOSS-Image-Base INT8：?? s → ?? s**，采样耗时中位数，分别为原版 50 步与 [17 NFE + Guide LoRA](#17-nfe--guide-lora)。与 24 NFE 工作流盲评对比，64 票中有 49 票选择它。它需要一个额外文件：149 MB 的 LoRA。
+
+**RTX 5080，MOSS-Image 两段式：16.20 s → 10.58 s**，中位耗时，取自 ComfyUI v0.46.0 下 14 组提示词与 seed 相同的对照。两段式 `fast` + `refine` 工作流（25 + 7 步）比原版采样（25 + 9 步）**耗时减少 34.7%**，相当于**吞吐提高 53.1%**。解码后图像的锐度为 baseline 的 **0.985×**，同 seed 的 RGB 相对 L2 为 **0.0645**。
 
 ## 快速上手
 
@@ -15,12 +17,15 @@
 git clone https://github.com/lepetitprince716-prog/comfyui-moss-accel.git ComfyUI/custom_nodes/comfyui-moss-accel
 ```
 
-重启 ComfyUI，打开[两段式 Canvas UI 工作流](workflows/moss_accel_two_pass.json)。运行前，请在加载节点中选择本机的模型文件；本仓库不含权重。
+重启 ComfyUI，选择一个工作流，在加载节点中选择本机的模型文件。本仓库不含权重。
+
+- **MOSS-Image-Base：** 将 [moss_base_guide_r32.safetensors](https://huggingface.co/kefallrain/comfyui-moss-accel/resolve/main/loras/moss_base_guide_r32.safetensors) 放入 `ComfyUI/models/loras`，打开 [moss_base_guide_17nfe.json](workflows/moss_base_guide_17nfe.json)。
+- **MOSS-Image 加放大段：** 打开 [moss_accel_two_pass.json](workflows/moss_accel_two_pass.json)。
 
 若要接入已有的工作流，将 **MOSS-Image Accelerate** 放在 `MODEL` 连线上，紧挨采样器之前：
 
 ```text
-UNETLoader -> (MOSSQuantLoRADelivery) -> ModelSamplingAuraFlow -> MOSS-Image Accelerate -> KSampler
+UNETLoader -> (LoraLoaderModelOnly) -> ModelSamplingAuraFlow -> MOSS-Image Accelerate -> KSampler
 ```
 
 ### 可选：精简版 Qwen3.5-9B text encoder 加载节点
@@ -35,9 +40,11 @@ UNETLoader -> (MOSSQuantLoRADelivery) -> ModelSamplingAuraFlow -> MOSS-Image Acc
 `MOSS-Image Accelerate: preset fast, 25 steps (coverage 1.00, 25.00 equivalent steps), plan FFFFFFFFFCSFCSFCSFCSFCSFF, forwards 35 of 50 (plan 35), served F15 C5 S5`。
 其中 `coverage` 是本次采样占模型完整 schedule 的比例，见[低 denoise 采样](#低-denoise-采样)。
 
-### 可选：量化底模的 LoRA 与 LoKr 加载节点
+### 在量化底模上加载 LoRA 与 LoKr
 
-在 `MODEL` 连线上使用 **MOSS Quant LoRA Delivery**（`MOSSQuantLoRADelivery`），代替用 `LoraLoaderModelOnly` 合并同一批 LoRA。`style`、`speed`、`character` 三个槽位从 ComfyUI 的 `loras` 目录读取 `.safetensors` 文件，强度各自独立，可正可负。选择 `(none)` 或将强度设为 `0` 时，该槽位完全跳过。节点只作用于 diffusion 模型的 linear 层，忽略 text encoder 的张量；遇到不支持或无法对应的 diffusion 张量时报错。
+加载 LoRA 请使用 ComfyUI 自带的 `LoraLoaderModelOnly`，每个文件一个节点。17、20、24、33 NFE 的 Base Canvas UI 工作流已包含该节点，默认 bypass。在 RTX 5080 上以 17 NFE 加载两个 LoRA，采样耗时为 `?? s`；使用下文的节点为 `?? s`。12 组画面的盲评中，画质没有变差。更换 LoRA 后的第一张图约多花 1 s。
+
+??LOKR`style`、`speed`、`character` 三个槽位从 ComfyUI 的 `loras` 目录读取 `.safetensors` 文件，强度各自独立，可正可负。选择 `(none)` 或将强度设为 `0` 时，该槽位完全跳过。节点只作用于 diffusion 模型的 linear 层，忽略 text encoder 的张量；遇到不支持或无法对应的 diffusion 张量时报错。
 
 所有模式都支持在同一层或同一 QKV 切片上混用 LoRA 与 LoKr。LoKr 须包含两个完整矩阵（`lokr_w1`、`lokr_w2`），且只按槽位强度缩放。三种 residual 模式将它们直接作用于激活值，不改动底模权重。
 
@@ -53,13 +60,14 @@ UNETLoader -> (MOSSQuantLoRADelivery) -> ModelSamplingAuraFlow -> MOSS-Image Acc
 
 在编辑器中使用 Canvas UI 的 `.json`，通过 prompt API 调用时使用 `.api.json`。NFE 是 DiT forward 的次数，不是采样步数。
 
-使用 **MOSS-Image-Base** 时，请从 `tcfg_20`（Euler 20 步，33 NFE）开始，它是免训练方案的参考。追求速度时，使用 17 NFE 的 Canvas UI 工作流：它比 20 NFE 耗时更短，[可用的图也更多](#rtx-5080-上的-17-nfe)。20 NFE 的 restarted AB2 仅用于速度对比：即使 seed 相同，手部和文字也可能改变。
+使用 **MOSS-Image-Base** 时，请从 [17 NFE + Guide LoRA](#17-nfe--guide-lora) 开始。它与 17 NFE 一样快，细节比 24 NFE 更精细。如需自定义负向提示词，或不想增加权重文件，请使用 17 NFE。`tcfg_20`（Euler 20 步，33 NFE）是免训练方案的参考。20 NFE 的 restarted AB2 仅用于速度对比：即使 seed 相同，手部和文字也可能改变。
 
 | 方案 | Canvas UI | API | 内置预设与步数 |
 |---|---|---|---|
 | MOSS-Image 两段式 | [JSON](workflows/moss_accel_two_pass.json) | [JSON](workflows/moss_accel_two_pass.api.json) | `fast` (25) → `refine` (7) |
 | Base-50 两段式，2 MP | [JSON](workflows/moss_base50_fast50_two_pass.json) | [JSON](workflows/moss_base50_fast50_two_pass.api.json) | `fast_50` (50) → `refine` (9) |
 | OPD 海报（旧版，仅限 SFT） | [JSON](workflows/moss_opd12_refine7_poster.json) | [JSON](workflows/moss_opd12_refine7_poster.api.json) | CFG 1 蒸馏 12 步 → `refine` (7) |
+| **Base 17 NFE + Guide LoRA** | [JSON](workflows/moss_base_guide_17nfe.json) | [JSON](workflows/moss_base_guide_17nfe.api.json) | `moss_base_guide_r32.safetensors`，13 步 / 17 NFE（约 5.9×） |
 | **Base 免训练参考** | [JSON](workflows/moss_base_tcfg20.json) | [JSON](workflows/moss_base_tcfg20.api.json) | `tcfg_20`，20 步 / 33 NFE（约 3.0×） |
 | **Turbo v1.3 模板** | [JSON](workflows/moss_base_turbo_v13_8nfe.json) | [JSON](workflows/moss_base_turbo_v13_8nfe.api.json) | Euler 8 步 / 8 NFE，`tail_dense`，shift 5，power 1.4 |
 | Base restarted AB2（4×，速度与画质均衡） | [JSON](workflows/moss_base_ab2_24nfe.json) | [JSON](workflows/moss_base_ab2_24nfe.api.json) | `tcfg_15`，15 步 / 24 NFE（约 4.0×） |
@@ -120,6 +128,15 @@ Warmup 列是各预设的内置值。节点上的 `warmup` 输入只对 `custom`
 17 NFE 工作流包含 7 个有 guidance 的步和 3 个无 guidance 的步：`MOSSImageAccelerate` 设为 `exact`，`pattern` 为 `FFFFFFFNNN`；sigma 写在 ComfyUI 的 `ManualSigmas` 中；采样器为 `MOSSRestartedAB2Sampler(cfg_cutoff_sigma=0.7532, ratio_cap=0.25, late_ratio_cap=1.0, tail_ratio_cap=0.5)`。这些设置须一同修改，否则请保持原样。
 
 `late_ratio_cap` 和 `tail_ratio_cap` 是可选的上限，用于 sigma `0.95` 以下步长逐渐变大的短 schedule。对起点低于 `0.95` 的有 guidance 的步，前者取代 `ratio_cap`；guidance 结束之后，后者取代 `ratio_cap`。两者默认均为 `-1`，即全程使用 `ratio_cap`。
+
+### 17 NFE + Guide LoRA
+
+`moss_base_guide_17nfe` 共 13 步，17 次 forward。使用 CFG 时，每步需要两次 forward。Guide LoRA（[moss_base_guide_r32.safetensors](https://huggingface.co/kefallrain/comfyui-moss-accel/resolve/main/loras/moss_base_guide_r32.safetensors)，149 MB）自带 CFG 3.0 加 block 22 SLG 的效果，因此 13 步中有 9 步只需一次 forward。其余 4 步位于前段，正是构图确定的位置，另加 1.45 的 CFG。
+
+- Guide LoRA 的强度与 `CFGGuider` 均保持 1.0，不要接入 `MOSSImageAccelerate`。
+- `CFGOverride(cfg=1.45, start_percent=0.07, end_percent=0.336)` 按 `ManualSigmas` 中的数值选中这 4 步，两者不可单独修改。它是 ComfyUI 自带的节点；如果缺少，请更新 ComfyUI。
+- 保留工作流中的负向提示词。LoRA 以这段文字训练，换成其他内容只会影响使用 CFG 的 4 步。
+- 在 MOSS-Image-Base 上训练的风格 LoRA 接在 Guide LoRA 之后。Canvas UI 工作流备有两个加载节点，默认 bypass。使用 API 文件时，将其插入节点 `2` 与 `10` 之间。加载后仍为 17 NFE。
 
 采样中的每一步几乎全部用于 forward，因此采样耗时与 forward 次数基本成正比。耗时与图像检查结果见[实测数据](#实测数据)。
 
@@ -219,16 +236,26 @@ Warmup 列是各预设的内置值。节点上的 `warmup` 输入只对 `custom`
 
 #### RTX 5080 上的 17 NFE
 
-ComfyUI 0.46，INT8 底模，32 条提示词，每条一个 seed，1.0 至 1.4 MP。耗时为采样节点的中位数。图片在隐藏工作流名称的情况下按原尺寸评判。
+ComfyUI 0.46，INT8 底模，32 组画面，每组一个 seed，1.0 至 1.4 MP。耗时为采样节点的中位数，LoRA 由 `LoraLoaderModelOnly` 加载。
 
-| 工作流 | NFE | 采样 | 使用两个 LoRA 时的采样 | 无需修图即可使用 | 画坏的手 |
+| 工作流 | NFE | 采样 | 加两个风格 LoRA | 无需修图即可使用 | 画坏的手 |
 |---|---:|---:|---:|---:|---:|
-| 原版 50 步 | 100 | 17.2 s | 23.0 s | — | — |
-| `moss_base_ab2_24nfe` | 24 | 4.1 s | 5.9 s | 22/32 | 10/60 |
-| `moss_base_ab2_20nfe` | 20 | 3.4 s | 4.9 s | 10/32 | 23/62 |
-| `moss_base_ab2_17nfe` | 17 | 2.9 s | 4.1 s | 18/32 | 14/63 |
+| 原版 50 步 | 100 | ?? s | ?? s | 17/32 | 20/123 |
+| `moss_base_ab2_24nfe` | 24 | ?? s | ?? s | 12/32 | 31/117 |
+| `moss_base_ab2_17nfe` | 17 | ?? s | ?? s | 13/32 | 36/123 |
+| **`moss_base_guide_17nfe`** | 17 | **?? s** | **?? s** | **18/32** | 29/123 |
 
-17 NFE 的精细细节比 24 NFE 略软；小字在 17 NFE 下可能写坏，而在 24 NFE 下仍可辨认。当前版本每张图都会重新准备一次 LoRA，使用 LoRA 时比表中多花约 0.3 至 1 s。
+每张图由两位视觉模型评委按原尺寸评判，评委不知道图片来自哪个工作流。两位都认为可用才计入「可用」；手的数量为两位评委计数之和。32 组画面中有 12 组使用两个风格 LoRA。
+
+只留一张时选哪张，每组对比 64 票：
+
+| 17 NFE + Guide LoRA 对比 | 更好 | 相当 | 更差 |
+|---|---:|---:|---:|
+| 原版 50 步 | 47 | 0 | 17 |
+| 24 NFE | 49 | 1 | 14 |
+| 17 NFE | 50 | 0 | 14 |
+
+32 组画面中有 17 组在调校方案时使用过。在其余 15 组中它仍然领先：对原版 50 步为 20 比 10，对 24 NFE 为 23 比 6。另一项测试使用 40 条新提示词，每条两个 seed：与 24 NFE 对比，80 组中 65 组更好；与原版 50 步对比 21 组，两者基本持平，10 组更好，4 组相当，7 组更差。在含文字的画面中，132 个字词判定里有 117 个正确，24 NFE 为 95 个。
 
 ## Custom
 
@@ -272,9 +299,15 @@ KSampler 在 `denoise` 0.35、7 步时，截取 20 步 schedule（`int(7 / 0.35)
 - **`refine` 仅用于低 denoise 采样**：在 denoise 为 1 的第一段使用 `refine`（`N` 步）会改变画面中的人物或内容。
 - **适用范围与 NaN**：预设按 MOSS-Image（`int8` ConvRot）与 `er_sde` 调校；其他 flow matching 模型或采样器使用相同的 plan，未做单独调整。节点不检查输出中的 `NaN`；某一步出错后，会扩散到复用其结果的后续步。
 
+- **Guide LoRA**：仅适用于 MOSS-Image-Base，未在 MOSS-Image-SFT、img2img 与放大段上测试。guidance 强度和负向提示词是固定的。相同 seed 下，构图与其他工作流不同。画坏手的比例与 24 NFE 接近，高于原版 50 步。加两个风格 LoRA 时，相对 24 NFE 的优势较小：人物可能离镜头更近，动作偶尔与提示词不符。
+
 ## 恢复原状
 
 将 `preset` 设为 `off`，或 bypass 该节点即可。采样结束后不保留任何内容。
+
+## 致谢
+
+Guide LoRA 沿用 [Efficient Distillation of Classifier-Free Guidance using Adapters](https://arxiv.org/abs/2503.07274)（Adapter Guidance Distillation）的思路，即训练一个小型 adapter 来承载 guidance，并参考了 [LongLive-Plug](https://arxiv.org/abs/2609.38154)。底模为 OpenMOSS 的 [MOSS-Image-Base](https://huggingface.co/OpenMOSS-Team/MOSS-Image-Base)，许可证为 Apache-2.0。
 
 ## 测试
 

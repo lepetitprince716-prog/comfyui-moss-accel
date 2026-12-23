@@ -669,6 +669,94 @@ class Ab217NfeWorkflowTest(unittest.TestCase):
                     self.assertEqual(named[field], value, f"{class_type}.{field}")
 
 
+class Guide17NfeWorkflowTest(unittest.TestCase):
+    """The Base workflow with the Guide LoRA: 13 steps at CFG 1, four of them raised to a mild CFG, 17 forwards."""
+
+    stem = "moss_base_guide_17nfe"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.workflow = load_workflow(WORKFLOW_DIR / f"{cls.stem}.api.json")
+        cls.canvas = load_workflow(WORKFLOW_DIR / f"{cls.stem}.json")
+
+    def inputs(self, class_type):
+        return single_node(self.workflow, class_type, self.stem)[1]["inputs"]
+
+    def test_guidance_is_the_adapter_and_a_cfg_override(self):
+        for source, node, field in (("UNETLoader", "LoraLoaderModelOnly", "model"),
+                                    ("LoraLoaderModelOnly", "ModelSamplingAuraFlow", "model"),
+                                    ("ModelSamplingAuraFlow", "SkipLayerGuidanceDiTSimple", "model"),
+                                    ("SkipLayerGuidanceDiTSimple", "CFGOverride", "model"),
+                                    ("CFGOverride", "CFGGuider", "model"),
+                                    ("CFGGuider", "SamplerCustomAdvanced", "guider"),
+                                    ("ManualSigmas", "SamplerCustomAdvanced", "sigmas"),
+                                    ("MOSSRestartedAB2Sampler", "SamplerCustomAdvanced", "sampler")):
+            self.assertEqual(source_of(self.workflow, node, field, self.stem), source, f"{node}.{field}")
+        adapter = self.inputs("LoraLoaderModelOnly")
+        self.assertEqual((adapter["lora_name"], adapter["strength_model"]), ("moss_base_guide_r32.safetensors", 1.0))
+        self.assertEqual(self.inputs("UNETLoader")["unet_name"],
+                         "moss_image_base_int8_convrot.safetensors")
+        self.assertEqual(self.inputs("ModelSamplingAuraFlow")["shift"], 5.0)
+        self.assertEqual(self.inputs("CFGGuider")["cfg"], 1.0)
+        self.assertEqual(self.inputs("CFGOverride")["cfg"], 1.45)
+        slg = self.inputs("SkipLayerGuidanceDiTSimple")
+        self.assertEqual((slg["double_layers"], slg["single_layers"], slg["start_percent"], slg["end_percent"]),
+                         ("", "22", 0.0, 1.0))
+        self.assertEqual(nodes_of(self.workflow, "MOSSImageAccelerate"), {})
+
+    def test_the_override_window_guides_four_steps_for_17_forwards(self):
+        shift = self.inputs("ModelSamplingAuraFlow")["shift"]
+
+        def sigma_at(percent):
+            t = 1.0 - percent
+            return shift * t / (1.0 + (shift - 1.0) * t)
+
+        override = self.inputs("CFGOverride")
+        high, low = sigma_at(override["start_percent"]), sigma_at(override["end_percent"])
+        starts = [float(value) for value in self.inputs("ManualSigmas")["sigmas"].split(",")][:-1]
+        guided = [sigma for sigma in starts if low <= sigma <= high]
+        self.assertEqual(guided, [0.98, 0.968, 0.95, 0.925])
+        self.assertEqual(len(starts) + len(guided), 17)
+
+    def test_13_steps_without_a_restart(self):
+        sigmas = [float(value) for value in self.inputs("ManualSigmas")["sigmas"].split(",")]
+        self.assertEqual(len(sigmas), 14)
+        self.assertEqual((sigmas[0], sigmas[-1]), (1.0, 0.0))
+        self.assertTrue(all(a > b for a, b in zip(sigmas, sigmas[1:])), sigmas)
+        sampler = self.inputs("MOSSRestartedAB2Sampler")
+        self.assertEqual((sampler["cfg_cutoff_sigma"], sampler["ratio_cap"], sampler["late_ratio_cap"]), (0.0, 1.0, 1.0))
+
+    def test_two_style_adapters_follow_the_guidance_adapter_and_ship_bypassed(self):
+        nodes = {node["id"]: node for node in self.canvas["nodes"]}
+        links = {link[0]: link for link in self.canvas["links"]}
+        node = next(node for node in nodes.values() if node["type"] == "ModelSamplingAuraFlow")
+        chain = []
+        while node["type"] != "UNETLoader":
+            node = nodes[links[node["inputs"][0]["link"]][1]]
+            chain.append((node["type"], node["mode"]))
+        self.assertEqual(chain, [("LoraLoaderModelOnly", 4), ("LoraLoaderModelOnly", 4),
+                                 ("LoraLoaderModelOnly", 0), ("UNETLoader", 0)])
+
+    def test_canvas_queues_the_api_graph(self):
+        nodes = {node["id"]: node for node in self.canvas["nodes"]}
+        links = {link[0]: link for link in self.canvas["links"]}
+
+        def source(link_id):
+            node_id, slot = links[link_id][1:3]
+            if nodes[node_id]["mode"] == 4:
+                return source(nodes[node_id]["inputs"][0]["link"])
+            return [str(node_id), slot]
+
+        queued = {}
+        for node_id, node in nodes.items():
+            if node["type"] == "MarkdownNote" or node["mode"] == 4:
+                continue
+            named = node.get("widgets_values_named", {})
+            queued[str(node_id)] = (node["type"], {
+                slot["name"]: named[slot["name"]] if "widget" in slot else source(slot["link"]) for slot in node["inputs"]})
+        self.assertEqual(queued, {key: (node["class_type"], node["inputs"]) for key, node in self.workflow.items()})
+
+
 class Ab219NfeWorkflowTest(unittest.TestCase):
     """The 19-NFE (~5.3x eager) front-anchored CFG-reuse Base workflow."""
 
@@ -707,6 +795,7 @@ class CanvasWorkflowFilesTest(unittest.TestCase):
         "moss_base_ab2_24nfe.json",
         "moss_base_ab2_20nfe.json",
         "moss_base_ab2_17nfe.json",
+        "moss_base_guide_17nfe.json",
         "moss_base_quant_lora_ab2_24nfe.json",
     )
 
@@ -792,6 +881,22 @@ class CanvasWorkflowFilesTest(unittest.TestCase):
 
 
 class BaseReferenceAndTurboTest(unittest.TestCase):
+    def test_base_canvases_load_style_loras_with_the_built_in_node_and_ship_them_bypassed(self):
+        for stem in ("moss_base_tcfg20", "moss_base_ab2_20nfe", "moss_base_ab2_17nfe"):
+            canvas = load_workflow(WORKFLOW_DIR / f"{stem}.json")
+            nodes = {n["id"]: n for n in canvas["nodes"]}
+            links = {link[0]: link for link in canvas["links"]}
+            node = next(n for n in nodes.values() if n["type"] == "ModelSamplingAuraFlow")
+            chain = []
+            while node["type"] != "UNETLoader":
+                link = links[node["inputs"][0]["link"]]
+                self.assertEqual(link[3], node["id"], stem)
+                node = nodes[link[1]]
+                self.assertIn(link[0], node["outputs"][link[2]]["links"], stem)
+                chain.append((node["type"], node["mode"]))
+            self.assertEqual(chain, [("LoraLoaderModelOnly", 4), ("LoraLoaderModelOnly", 4), ("UNETLoader", 0)], stem)
+            self.assertNotIn("MOSSQuantLoRADelivery", {n["type"] for n in nodes.values()}, stem)
+
     def test_only_tcfg20_is_the_training_free_reference(self):
         for stem, label in (("moss_base_tcfg20", "Training-free reference"),
                             ("moss_base_ab2_20nfe", "Speed comparison")):
@@ -801,10 +906,6 @@ class BaseReferenceAndTurboTest(unittest.TestCase):
             title = single_node(api, "MOSSImageAccelerate")[1]["_meta"]["title"]
             self.assertTrue(title.startswith(label), title)
             self.assertEqual(nodes["MOSSImageAccelerate"]["title"], title)
-            self.assertNotIn("LoraLoaderModelOnly", nodes)
-            delivery = nodes["MOSSQuantLoRADelivery"]["widgets_values_named"]
-            self.assertEqual(delivery["mode"], "packed_bf16")
-            self.assertEqual(delivery["speed"], "(none)")
 
     def test_v13_canvas_and_api_use_the_same_positive_only_eight_step_grid(self):
         stem = "moss_base_turbo_v13_8nfe"
