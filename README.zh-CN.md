@@ -5,7 +5,7 @@
 
 [English](README.md) · [示例工作流](#示例工作流) · [实测数据](#实测数据) · [Hugging Face 上的对比图](https://huggingface.co/kefallrain/comfyui-moss-accel) · [Apache-2.0](LICENSE)
 
-**RTX 5080，MOSS-Image-Base INT8：?? s → ?? s**，采样耗时中位数，分别为原版 50 步与 [17 NFE + Guide LoRA](#17-nfe--guide-lora)。与 24 NFE 工作流盲评对比，64 票中有 49 票选择它。它需要一个额外文件：149 MB 的 LoRA。
+**RTX 5080，MOSS-Image-Base INT8：16.4 s → 2.9 s**，采样耗时中位数，分别为原版 50 步与 [17 NFE + Guide LoRA](#17-nfe--guide-lora)。与 24 NFE 工作流盲评对比，64 票中有 49 票选择它。它需要一个额外文件：149 MB 的 LoRA。
 
 **RTX 5080，MOSS-Image 两段式：16.20 s → 10.58 s**，中位耗时，取自 ComfyUI v0.46.0 下 14 组提示词与 seed 相同的对照。两段式 `fast` + `refine` 工作流（25 + 7 步）比原版采样（25 + 9 步）**耗时减少 34.7%**，相当于**吞吐提高 53.1%**。解码后图像的锐度为 baseline 的 **0.985×**，同 seed 的 RGB 相对 L2 为 **0.0645**。
 
@@ -42,9 +42,9 @@ UNETLoader -> (LoraLoaderModelOnly) -> ModelSamplingAuraFlow -> MOSS-Image Accel
 
 ### 在量化底模上加载 LoRA 与 LoKr
 
-加载 LoRA 请使用 ComfyUI 自带的 `LoraLoaderModelOnly`，每个文件一个节点。17、20、24、33 NFE 的 Base Canvas UI 工作流已包含该节点，默认 bypass。在 RTX 5080 上以 17 NFE 加载两个 LoRA，采样耗时为 `?? s`；使用下文的节点为 `?? s`。12 组画面的盲评中，画质没有变差。更换 LoRA 后的第一张图约多花 1 s。
+加载 LoRA 或 LoKr 请使用 ComfyUI 自带的 `LoraLoaderModelOnly`，每个文件一个节点。17、20、24、33 NFE 的 Base Canvas UI 工作流已包含该节点，默认 bypass。在 RTX 5080 上以 17 NFE 加载两个 LoRA，采样耗时为 `2.9 s`；使用下文的节点为 `3.9 s`。12 组画面的盲评中，画质没有变差。更换 LoRA 后的第一张图最多多花约 3 s。
 
-??LOKR`style`、`speed`、`character` 三个槽位从 ComfyUI 的 `loras` 目录读取 `.safetensors` 文件，强度各自独立，可正可负。选择 `(none)` 或将强度设为 `0` 时，该槽位完全跳过。节点只作用于 diffusion 模型的 linear 层，忽略 text encoder 的张量；遇到不支持或无法对应的 diffusion 张量时报错。
+**MOSS Quant LoRA Delivery**（`MOSSQuantLoRADelivery`）在量化权重之外应用最多三个文件，不改动底模权重。需要这一点时，将它接在 `MODEL` 连线上；速度较慢。文件中若有缺少对应矩阵的 `alpha` 条目，它会报错，请改用 `LoraLoaderModelOnly`。`style`、`speed`、`character` 三个槽位从 ComfyUI 的 `loras` 目录读取 `.safetensors` 文件，强度各自独立，可正可负。选择 `(none)` 或将强度设为 `0` 时，该槽位完全跳过。节点只作用于 diffusion 模型的 linear 层，忽略 text encoder 的张量；遇到不支持或无法对应的 diffusion 张量时报错。
 
 所有模式都支持在同一层或同一 QKV 切片上混用 LoRA 与 LoKr。LoKr 须包含两个完整矩阵（`lokr_w1`、`lokr_w2`），且只按槽位强度缩放。三种 residual 模式将它们直接作用于激活值，不改动底模权重。
 
@@ -240,10 +240,10 @@ ComfyUI 0.46，INT8 底模，32 组画面，每组一个 seed，1.0 至 1.4 MP�
 
 | 工作流 | NFE | 采样 | 加两个风格 LoRA | 无需修图即可使用 | 画坏的手 |
 |---|---:|---:|---:|---:|---:|
-| 原版 50 步 | 100 | ?? s | ?? s | 17/32 | 20/123 |
-| `moss_base_ab2_24nfe` | 24 | ?? s | ?? s | 12/32 | 31/117 |
-| `moss_base_ab2_17nfe` | 17 | ?? s | ?? s | 13/32 | 36/123 |
-| **`moss_base_guide_17nfe`** | 17 | **?? s** | **?? s** | **18/32** | 29/123 |
+| 原版 50 步 | 100 | 16.4 s | 16.3 s | 17/32 | 20/123 |
+| `moss_base_ab2_24nfe` | 24 | 4.0 s | 4.0 s | 12/32 | 31/117 |
+| `moss_base_ab2_17nfe` | 17 | 2.9 s | 2.9 s | 13/32 | 36/123 |
+| **`moss_base_guide_17nfe`** | 17 | **2.9 s** | **2.9 s** | **18/32** | 29/123 |
 
 每张图由两位视觉模型评委按原尺寸评判，评委不知道图片来自哪个工作流。两位都认为可用才计入「可用」；手的数量为两位评委计数之和。32 组画面中有 12 组使用两个风格 LoRA。
 
@@ -255,7 +255,7 @@ ComfyUI 0.46，INT8 底模，32 组画面，每组一个 seed，1.0 至 1.4 MP�
 | 24 NFE | 49 | 1 | 14 |
 | 17 NFE | 50 | 0 | 14 |
 
-32 组画面中有 17 组在调校方案时使用过。在其余 15 组中它仍然领先：对原版 50 步为 20 比 10，对 24 NFE 为 23 比 6。另一项测试使用 40 条新提示词，每条两个 seed：与 24 NFE 对比，80 组中 65 组更好；与原版 50 步对比 21 组，两者基本持平，10 组更好，4 组相当，7 组更差。在含文字的画面中，132 个字词判定里有 117 个正确，24 NFE 为 95 个。
+32 组画面中有 17 组在调校方案时使用过。在其余 15 组中它仍然领先：对原版 50 步为 20 比 10，对 24 NFE 为 23 比 6。另一项测试使用 40 条新提示词，每条两个 seed，在其他硬件上使用 BF16 text encoder 生成：与 24 NFE 对比，80 组中 65 组更好；与原版 50 步对比 21 组，两者基本持平，10 组更好，4 组相当，7 组更差。在含文字的画面中，132 次字词判定有 117 次正确，24 NFE 为 95 次，17 NFE 为 80 次。
 
 ## Custom
 

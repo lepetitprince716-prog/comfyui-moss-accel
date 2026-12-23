@@ -5,7 +5,7 @@ Includes slim Qwen3.5-9B text encoder loaders for 7.94 GB W8A16 and 4.93 GB W4A8
 
 [简体中文](README.zh-CN.md) · [Workflows](#example-workflows) · [Benchmarks](#measured) · [Figures on Hugging Face](https://huggingface.co/kefallrain/comfyui-moss-accel) · [Apache-2.0](LICENSE)
 
-**RTX 5080, MOSS-Image-Base INT8: ?? s → ?? s** median sampling time, from the original 50 steps to [17 NFE + Guide LoRA](#17-nfe--guide-lora). In a blind comparison against the 24-NFE workflow it was preferred in 49 of 64 votes. It needs one extra file, a 149 MB LoRA.
+**RTX 5080, MOSS-Image-Base INT8: 16.4 s → 2.9 s** median sampling time, from the original 50 steps to [17 NFE + Guide LoRA](#17-nfe--guide-lora). In a blind comparison against the 24-NFE workflow it was preferred in 49 of 64 votes. It needs one extra file, a 149 MB LoRA.
 
 **RTX 5080, MOSS-Image two-pass: 16.20 s → 10.58 s** median over 14 matched prompt/seed cases in ComfyUI v0.46.0. The two-pass `fast` + `refine` workflow (25 + 7 steps) took **34.7% less time** than the plain sampler (25 + 9 steps), equivalent to **53.1% higher throughput**. Decoded images retained **0.985×** baseline sharpness; same-seed RGB relative L2 was **0.0645**.
 
@@ -42,9 +42,9 @@ Each sampling logs one line, for example:
 
 ### LoRA and LoKr on quantized models
 
-For LoRAs, use ComfyUI's `LoraLoaderModelOnly`, one node per file. The Base canvases at 17, 20, 24 and 33 NFE include it, bypassed by default. With two LoRAs at 17 NFE on an RTX 5080, sampling takes `?? s`, against `?? s` with the node below. In a blind comparison on 12 scenes the pictures were no worse. The first picture after a change of LoRAs takes about 1 s longer.
+For LoRA and LoKr files, use ComfyUI's `LoraLoaderModelOnly`, one node per file. The Base canvases at 17, 20, 24 and 33 NFE include it, bypassed by default. With two LoRAs at 17 NFE on an RTX 5080, sampling takes `2.9 s`, against `3.9 s` with the node below. In a blind comparison on 12 scenes the pictures were no worse. The first picture after a change of LoRAs can take up to 3 s longer.
 
-??LOKR The `style`, `speed`, and `character` slots take `.safetensors` files from ComfyUI's `loras` folder, each with its own signed strength. `(none)` and strength `0` skip the slot entirely. The node targets diffusion linear layers, ignores text-encoder tensors and reports unsupported or unmapped diffusion tensors as errors.
+**MOSS Quant LoRA Delivery** (`MOSSQuantLoRADelivery`) applies up to three files beside the quantized weights, which stay unchanged. Use it on the `MODEL` line when you want that; it is slower. It rejects files with leftover `alpha` entries that have no matrices; load those with `LoraLoaderModelOnly`. The `style`, `speed`, and `character` slots take `.safetensors` files from ComfyUI's `loras` folder, each with its own signed strength. `(none)` and strength `0` skip the slot entirely. The node targets diffusion linear layers, ignores text-encoder tensors and reports unsupported or unmapped diffusion tensors as errors.
 
 All modes can mix LoRA and LoKr on the same layer or QKV slice. LoKr requires two full matrices (`lokr_w1`, `lokr_w2`). Only the slot strength scales them. The three residual modes apply them directly to activations without changing the base weights.
 
@@ -240,10 +240,10 @@ ComfyUI 0.46, INT8 base, 32 scenes at one seed each, 1.0 to 1.4 megapixels. Time
 
 | Workflow | NFE | Sampling | With two style LoRAs | Usable without repair | Broken hands |
 |---|---:|---:|---:|---:|---:|
-| Original, 50 steps | 100 | ?? s | ?? s | 17 of 32 | 20 of 123 |
-| `moss_base_ab2_24nfe` | 24 | ?? s | ?? s | 12 of 32 | 31 of 117 |
-| `moss_base_ab2_17nfe` | 17 | ?? s | ?? s | 13 of 32 | 36 of 123 |
-| **`moss_base_guide_17nfe`** | 17 | **?? s** | **?? s** | **18 of 32** | 29 of 123 |
+| Original, 50 steps | 100 | 16.4 s | 16.3 s | 17 of 32 | 20 of 123 |
+| `moss_base_ab2_24nfe` | 24 | 4.0 s | 4.0 s | 12 of 32 | 31 of 117 |
+| `moss_base_ab2_17nfe` | 17 | 2.9 s | 2.9 s | 13 of 32 | 36 of 123 |
+| **`moss_base_guide_17nfe`** | 17 | **2.9 s** | **2.9 s** | **18 of 32** | 29 of 123 |
 
 Two vision-model judges rated each picture at full size without knowing its workflow. A picture counts as usable when both agree. Hand counts add up both judges. 12 of the 32 scenes use two style LoRAs.
 
@@ -255,7 +255,7 @@ Which picture would you keep? 64 votes for each pair:
 | 24 NFE | 49 | 1 | 14 |
 | 17 NFE | 50 | 0 | 14 |
 
-17 of the 32 scenes were also used while the recipe was being tuned. On the other 15 it still led: 20 to 10 against 50 steps and 23 to 6 against 24 NFE. A second test used 40 new prompts at two seeds. There it won 65 of 80 pairs against 24 NFE. Against 50 steps, compared on 21 pairs, the two were about even: 10 better, 4 the same, 7 worse. In the pictures with lettering, the judges rated 117 of 132 words correct, against 95 of 132 at 24 NFE.
+17 of the 32 scenes were also used while the recipe was being tuned. On the other 15 it still led: 20 to 10 against 50 steps and 23 to 6 against 24 NFE. A second test used 40 new prompts at two seeds, drawn on other hardware with the BF16 text encoder. There it won 65 of 80 pairs against 24 NFE. Against 50 steps, compared on 21 pairs, the two were about even: 10 better, 4 the same, 7 worse. Of 132 word checks in the pictures with lettering, 117 were correct, against 95 at 24 NFE and 80 at 17 NFE.
 
 ## Custom
 
