@@ -25,11 +25,13 @@
   },
   "5": {
     "inputs": {
-      "clip_name": "qwen3.5_9b_row_w8a16_slim.safetensors"
+      "clip_name": "qwen3.5_9b_int8_convrot.safetensors",
+      "type": "moss_image",
+      "device": "default"
     },
-    "class_type": "MOSSRowW8A16CLIPLoader",
+    "class_type": "CLIPLoader",
     "_meta": {
-      "title": "Row-W8A16 Slim TE (7.94 GB)"
+      "title": "Text encoder (official INT8)"
     }
   },
   "6": {
@@ -43,7 +45,7 @@
   },
   "7": {
     "inputs": {
-      "text": "An adult woman dancer in her late twenties wearing an ink-black modern kimono wrap with wide flowing indigo-and-ivory silk sleeves and a woven obi sash spins dynamically across a rain-dampened stone temple courtyard beneath crisscrossing rows of paper festival lanterns. Arched in a sweeping diagonal mid-spin twist, her right hand holds the wooden wand of a long billowing crimson silk dance ribbon trailing in a bright spiral arc through the night air while her left palm rests lightly against her waist sash, her dark hair fanning outward amid swirling scarlet autumn maple leaves.\n\nSteep high-angle three-quarter action shot looking down from an upper wooden temple balcony, shadowed maple boughs framing the upper-left corner for depth; warm amber-orange light from dozens of suspended paper lanterns pools across the wet stone flagstones and illuminates her upturned face and spinning sleeves against deep midnight-indigo roof eaves.\n\nModern theatrical anime illustration with expressive kinetic ink linework, a modern anime face with an adult's proportions, large vivid eyes with gradient irises and layered highlights, a small nose and a narrow chin; glossy dark hair fanning in fine strand lines, muted wet charcoal stone and deep indigo base with warm lantern amber and a single sweeping scarlet silk-and-maple accent.",
+      "text": "Anime-style matte gouache illustration of a woman painter sketching coastal cliffs from a weathered wooden lookout deck above a turquoise bay at breezy midday. Wearing a striped sailor sweater beneath an unbuttoned ochre canvas jacket, her left hand holds a thick spiral sketchbook steady while her right hand draws briskly with a charcoal pencil as seagulls wheel across cumulus clouds.\n\nMedium-wide three-quarter shot leaning along the sunlit timber railing with whitewashed lighthouse roofs and sunlit ocean swells far below; crisp high sunlight throws cool ultramarine shadows across the deck.\n\nOpaque matte gouache brushwork with visible textured paint strokes on board, her face and figure drawn in anime style with clean linework, bright eyes, wind-blown chestnut hair, cobalt sky, ochre gold, and seafoam.",
       "clip": [
         "5",
         0
@@ -146,7 +148,7 @@
   },
   "14": {
     "inputs": {
-      "noise_seed": 2026120213
+      "noise_seed": 2026122014
     },
     "class_type": "RandomNoise",
     "_meta": {

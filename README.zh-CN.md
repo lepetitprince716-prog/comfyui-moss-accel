@@ -1,9 +1,9 @@
 # comfyui-moss-accel
 
 在 ComfyUI 中以更少的 DiT forward 运行 MOSS-Image，直接使用原版模型文件。\
-附带精简版 Qwen3.5-9B text encoder 的加载节点，支持 7.94 GB W8A16 与 4.93 GB W4A8/FP8 checkpoint。
+一条命令即可装好节点、模型和现成的工作流。
 
-[English](README.md) · [示例工作流](#示例工作流) · [实测数据](#实测数据) · [Hugging Face 上的对比图](https://huggingface.co/kefallrain/comfyui-moss-accel) · [Apache-2.0](LICENSE)
+[English](README.md) · [安装](#快速上手) · [给 agent](AGENT_SETUP.md) · [示例工作流](#示例工作流) · [实测数据](#实测数据) · [Hugging Face 上的对比图](https://huggingface.co/kefallrain/comfyui-moss-accel) · [Apache-2.0](LICENSE)
 
 **RTX 5080，MOSS-Image-Base INT8：16.4 s → 2.9 s**，采样耗时中位数，分别为原版 50 步与 [17 NFE + Guide LoRA](#17-nfe--guide-lora)。与 24 NFE 工作流盲评对比，64 票中有 49 票选择它。它需要一个额外文件：149 MB 的 LoRA。
 
@@ -11,18 +11,55 @@
 
 ## 快速上手
 
-基于 ComfyUI `v0.46.0` 的 V3 节点 API 编写，无需额外 `pip` 包。在 `ComfyUI/` 所在的目录中运行：
+需要 ComfyUI `0.46.0` 或更新版本、NVIDIA 显卡和约 20 GB 可用磁盘空间。所有文件均可公开下载。
+
+### 一键安装
+
+- **Windows：** 将 [moss_image_setup.zip](https://github.com/lepetitprince716-prog/comfyui-moss-accel/releases/latest/download/moss_image_setup.zip) 解压到 ComfyUI 文件夹，双击 `install.bat`。
+- **Linux 或任意终端：** 在 ComfyUI 文件夹中，用运行 ComfyUI 的 Python 执行：
+
+```bash
+curl -fL -o install_moss.py https://raw.githubusercontent.com/lepetitprince716-prog/comfyui-moss-accel/main/install.py && python install_moss.py
+```
+
+安装脚本会添加本节点包，下载四个文件（15.6 GB）并逐个校验，再将工作流放入 Workflows 列表。重启 ComfyUI，打开 `moss_base_guide_17nfe`，点击 **Run**。下载中断后重新运行即可续传。脚本不会覆盖任何已有文件。
+
+需要其他工作流时加 `--workflow` 和名称，下载全部文件用 `--all`。模型放在别处时加 `--models` 和路径。`HF_ENDPOINT` 可指定 Hugging Face 镜像。
+
+### 交给 agent
+
+复制以下内容，发给同一台电脑上的 Claude Code、Codex 或其他 agent。完整步骤见 [AGENT_SETUP.md](AGENT_SETUP.md)。
+
+```text
+在我的 ComfyUI 中装好 MOSS-Image 17 NFE + Guide LoRA。
+
+1. 阅读 https://raw.githubusercontent.com/lepetitprince716-prog/comfyui-moss-accel/main/AGENT_SETUP.md，按其中的步骤操作。
+2. 找到我的 ComfyUI 文件夹。如有多个，先问我用哪一个。
+3. 先用 --dry-run 运行安装脚本，告诉我下载大小，等我同意。
+4. 再用 --yes 运行，重启 ComfyUI，运行一次工作流 moss_base_guide_17nfe。
+5. 给我看生成的图。不要改动 sampler、CFG、sigma、负向提示词和 Guide LoRA 强度。
+```
+
+### 手动安装
+
+在 `ComfyUI/` 所在的目录中运行：
 
 ```bash
 git clone https://github.com/lepetitprince716-prog/comfyui-moss-accel.git ComfyUI/custom_nodes/comfyui-moss-accel
 ```
 
-重启 ComfyUI，选择一个工作流，在加载节点中选择本机的模型文件。本仓库不含权重。
+| 文件 | 文件夹 | 大小 |
+|---|---|---:|
+| [moss_image_base_int8_convrot.safetensors](https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/diffusion_models/moss_image_base_int8_convrot.safetensors) | `ComfyUI/models/diffusion_models` | 5.41 GB |
+| [qwen3.5_9b_int8_convrot.safetensors](https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/text_encoders/qwen3.5_9b_int8_convrot.safetensors) | `ComfyUI/models/text_encoders` | 9.75 GB |
+| [flux2-vae_small.safetensors](https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/vae/flux2-vae_small.safetensors) | `ComfyUI/models/vae` | 0.25 GB |
+| [moss_base_guide_r32.safetensors](https://huggingface.co/kefallrain/comfyui-moss-accel/resolve/main/loras/moss_base_guide_r32.safetensors) | `ComfyUI/models/loras` | 0.15 GB |
 
-- **MOSS-Image-Base：** 将 [moss_base_guide_r32.safetensors](https://huggingface.co/kefallrain/comfyui-moss-accel/resolve/main/loras/moss_base_guide_r32.safetensors) 放入 `ComfyUI/models/loras`，打开 [moss_base_guide_17nfe.json](workflows/moss_base_guide_17nfe.json)。
-- **MOSS-Image 加放大段：** 打开 [moss_accel_two_pass.json](workflows/moss_accel_two_pass.json)。
+重启 ComfyUI，打开 [moss_base_guide_17nfe.json](workflows/moss_base_guide_17nfe.json)。其他工作流所需的文件名已写在加载节点中，全部下载地址、大小和 SHA-256 见 [models.json](models.json)。
 
-若要接入已有的工作流，将 **MOSS-Image Accelerate** 放在 `MODEL` 连线上，紧挨采样器之前：
+### 接入已有的工作流
+
+将 **MOSS-Image Accelerate** 放在 `MODEL` 连线上，紧挨采样器之前：
 
 ```text
 UNETLoader -> (LoraLoaderModelOnly) -> ModelSamplingAuraFlow -> MOSS-Image Accelerate -> KSampler
@@ -30,11 +67,11 @@ UNETLoader -> (LoraLoaderModelOnly) -> ModelSamplingAuraFlow -> MOSS-Image Accel
 
 ### 可选：精简版 Qwen3.5-9B text encoder 加载节点
 
-以下两个节点用于加载已去除 `lm_head`、`visual` 和 `mtp` 等无用权重的 Qwen3.5-9B checkpoint：
+示例工作流使用 ComfyUI 自带的 `CLIPLoader` 加载官方 INT8 text encoder，无需以下节点。这两个节点用于加载已去除 `lm_head`、`visual` 和 `mtp` 等无用权重的 Qwen3.5-9B checkpoint：
 - **`Load MOSS Row-W8A16 Slim Text Encoder`**（`MOSSRowW8A16CLIPLoader`）：加载 `7.94 GB`、未旋转、不含 `comfy_quant` 元数据的 per-row INT8 权重 + BF16 激活的 checkpoint。在 ComfyUI `v0.46+` 上使用基于文件的 `aimdo` `ModelMMAP` + `ModelPatcherDynamic`（组装 `0.73 s`，CPU private commit `+0.13 GB`）；在更早的版本上自动改用不依赖 mmap 的缓冲流式读取。节点直接为未量化的叶子参数赋值，不调用 `layer.load_state_dict(..., strict=False)`，从而避开 ComfyUI `v0.46` 中约 22 GB 的 FP32 补零内存峰值（[Comfy-Org/ComfyUI#18019](https://github.com/Comfy-Org/ComfyUI/issues/18019)）。遇到含 `comfy_quant` 的 checkpoint（例如官方的 `int8_convrot` 和 `w4a8_gptq`），节点会在加载前报错，以免 ConvRot 权重被错误使用而没有任何提示。
 - **`Load MOSS Slim Text Encoder (W4A8 / FP8)`**（`MOSSSlimCLIPLoader`）：只读取 safetensors 文件头来识别 key，用时 `<1 ms`；用于 `4.93 GB` 的精简版 W4A8/FP8 checkpoint，适合 8–12 GB 显存的显卡。
 
-本版本不单独提供 `qwen3.5_9b_row_w8a16_slim.safetensors`。若使用 [`Comfy-Org/MOSS-Image`](https://huggingface.co/Comfy-Org/MOSS-Image/tree/main/text_encoders) 的官方 checkpoint，即 `qwen3.5_9b_w4a8_gptq.safetensors`（`7.34 GB`）、`qwen3.5_9b_int8_convrot.safetensors`（`9.75 GB`）或 `qwen3.5_9b_bf16.safetensors`（`19.31 GB`），请将示例工作流中的 `MOSSRowW8A16CLIPLoader` 换成 ComfyUI 自带的 `CLIPLoader`（`type="moss_image"`）或 `MOSSSlimCLIPLoader`。
+`qwen3.5_9b_row_w8a16_slim.safetensors` 不提供下载。若使用 [`Comfy-Org/MOSS-Image`](https://huggingface.co/Comfy-Org/MOSS-Image/tree/main/text_encoders) 的官方 checkpoint，即 `qwen3.5_9b_w4a8_gptq.safetensors`（`7.34 GB`）、`qwen3.5_9b_int8_convrot.safetensors`（`9.75 GB`）或 `qwen3.5_9b_bf16.safetensors`（`19.31 GB`），请使用 ComfyUI 自带的 `CLIPLoader`，`type` 选 `moss_image`。
 
 每次采样输出一行日志，例如：
 `MOSS-Image Accelerate: preset fast, 25 steps (coverage 1.00, 25.00 equivalent steps), plan FFFFFFFFFCSFCSFCSFCSFCSFF, forwards 35 of 50 (plan 35), served F15 C5 S5`。
@@ -69,16 +106,16 @@ UNETLoader -> (LoraLoaderModelOnly) -> ModelSamplingAuraFlow -> MOSS-Image Accel
 | OPD 海报（旧版，仅限 SFT） | [JSON](workflows/moss_opd12_refine7_poster.json) | [JSON](workflows/moss_opd12_refine7_poster.api.json) | CFG 1 蒸馏 12 步 → `refine` (7) |
 | **Base 17 NFE + Guide LoRA** | [JSON](workflows/moss_base_guide_17nfe.json) | [JSON](workflows/moss_base_guide_17nfe.api.json) | `moss_base_guide_r32.safetensors`，13 步 / 17 NFE（约 5.9×） |
 | **Base 免训练参考** | [JSON](workflows/moss_base_tcfg20.json) | [JSON](workflows/moss_base_tcfg20.api.json) | `tcfg_20`，20 步 / 33 NFE（约 3.0×） |
-| **Turbo v1.3 模板** | [JSON](workflows/moss_base_turbo_v13_8nfe.json) | [JSON](workflows/moss_base_turbo_v13_8nfe.api.json) | Euler 8 步 / 8 NFE，`tail_dense`，shift 5，power 1.4 |
+| Turbo v1.3 模板，**权重未发布** | [JSON](workflows/moss_base_turbo_v13_8nfe.json) | [JSON](workflows/moss_base_turbo_v13_8nfe.api.json) | Euler 8 步 / 8 NFE，`tail_dense`，shift 5，power 1.4 |
 | Base restarted AB2（4×，速度与画质均衡） | [JSON](workflows/moss_base_ab2_24nfe.json) | [JSON](workflows/moss_base_ab2_24nfe.api.json) | `tcfg_15`，15 步 / 24 NFE（约 4.0×） |
 | Base restarted AB2（速度对比） | [JSON](workflows/moss_base_ab2_20nfe.json) | [JSON](workflows/moss_base_ab2_20nfe.api.json) | `tcfg_15_reuse20`，15 步 / 20 NFE（约 5.0×） |
 | Base restarted AB2，10 步 | [JSON](workflows/moss_base_ab2_17nfe.json) | [JSON](workflows/moss_base_ab2_17nfe.api.json) | `exact` 配 `FFFFFFFNNN`，10 步 / 17 NFE（约 5.9×） |
 | Base CFG 复用 + restarted AB2（5.3×，eager） | — | [JSON](workflows/moss_base_ab2_19nfe.api.json) | `tcfg_15_reuse19`，15 步 / 19 NFE（约 5.3×） |
-| 量化 LoRA + restarted AB2 整合版 | [JSON](workflows/moss_base_quant_lora_ab2_24nfe.json) | — | `MOSSRowW8A16CLIPLoader` + `MOSSQuantLoRADelivery` + `tcfg_15`（24 NFE） |
+| 量化 LoRA + restarted AB2 整合版 | [JSON](workflows/moss_base_quant_lora_ab2_24nfe.json) | — | `MOSSQuantLoRADelivery` + `tcfg_15`（24 NFE） |
 | Base Turbo v1 独立 checkpoint（10 NFE） | [JSON](workflows/moss_base_turbo_10nfe.json) | [JSON](workflows/moss_base_turbo_10nfe.api.json) | 10 步 / 10 NFE（`BasicGuider`、`euler` + `MOSSTailDenseScheduler(tail_power=1.4)`，独立 INT8/BF16 checkpoint，可加 Base 风格 LoRA） |
 | Base INT8 + Turbo v1 LoRA（10 NFE） | [JSON](workflows/moss_base_turbo_lora_10nfe.json) | [JSON](workflows/moss_base_turbo_lora_10nfe.api.json) | 10 步 / 10 NFE（`BasicGuider`、`MOSSTailDenseScheduler(tail_power=1.4)`、`MOSSQuantLoRADelivery` 的 `speed` 槽位，可加 Base 风格 LoRA） |
 
-**v1.3** 模板需要配套权重，本仓库不提供。可在 `UNETLoader` 中选择预先合并的 checkpoint，并将 `speed` 留空；也可使用原版 Base，在 `speed` 中加载 v1.3 Split-QKV LoRA，强度 1.0。两种方式都通过 `BasicGuider` 只使用一条正向提示词，不使用 SLG。风格与角色 LoRA 和 INT8 模型并行计算。
+**v1.3** 模板目前无法运行，配套权重尚未发布。取得配套权重后，可在 `UNETLoader` 中选择预先合并的 checkpoint，并将 `speed` 留空；也可使用原版 Base，在 `speed` 中加载 v1.3 Split-QKV LoRA，强度 1.0。两种方式都通过 `BasicGuider` 只使用一条正向提示词，不使用 SLG。风格与角色 LoRA 和 INT8 模型并行计算。
 
 自行编写推理代码时，[compile_int8.py](compile_int8.py) 提供 opaque 的 ConvRot-256 与 NHD SageAttention 算子。在固定 shape 的 block 中使用 `int8_linear` 和 `sage_nhd`，再调用 `compile_block(block)`，可保留中间的 BF16 舍入。该功能需要相互兼容的 PyTorch、Comfy Kitchen 和 SageAttention 版本，在所有示例工作流中均未启用。
 
@@ -99,9 +136,9 @@ UNETLoader -> (LoraLoaderModelOnly) -> ModelSamplingAuraFlow -> MOSS-Image Accel
 
 `workflows/moss_accel_two_pass.json`（ComfyUI 的 UI 格式）与 `workflows/moss_accel_two_pass.api.json`（API 格式）是同一个工作流，即两段式 MOSS-Image：先以 25 步生成 `1024 × 1024` 底图，再用 Lanczos 放大到 `1456 × 1456`，以 `denoise 0.35` 采样 7 步。工作流包含两个加速节点：底图采样器前的节点设为 `fast`，放大采样器前的节点设为 `refine`，后者是专为低 denoise 采样制作的预设。每一段末尾都有预览或保存节点，因此可以先查看底图，再决定是否放大。修改任一节点的 `preset` 可尝试其他预设；设为 `off` 时，该段使用原版采样。
 
-UI 文件还包含一个 A/B 模块：用相同的 seed 运行 `25 + 9` 原版采样，并在图像对比节点中将每一段与加速结果并排显示。这些节点默认处于 bypass 状态，不增加日常出图的耗时；需要对比时再启用。模型文件名均为占位符（`moss_image.safetensors`、`qwen3.5_9b.safetensors`、`flux2_vae.safetensors`、`style_lora.safetensors`），请在加载节点中选择自己的文件。风格 LoRA 节点默认 bypass。
+UI 文件还包含一个 A/B 模块：用相同的 seed 运行 `25 + 9` 原版采样，并在图像对比节点中将每一段与加速结果并排显示。这些节点默认处于 bypass 状态，不增加日常出图的耗时；需要对比时再启用。风格 LoRA 节点默认 bypass，其中的文件名为占位符。
 
-`workflows/moss_base50_fast50_two_pass.json`（UI）与 `workflows/moss_base50_fast50_two_pass.api.json`（API）是**面向消费级显卡的 MOSS-Image-Base 50 步 2 MP 方案**：`MOSSRowW8A16CLIPLoader`（`7.94 GB` 精简版 text encoder）+ `MOSS-Image-Base` INT8 + `SkipLayerGuidanceDiTSimple`（block 22）+ 第一段 `fast_50`（`1248 × 832`，50 步 `euler / simple`，CFG 3.0，`48/100` 次 forward）→ `1.4×` Lanczos（`1728 × 1152`）→ 第二段 `refine`（9 步，`denoise 0.35`，`12/18` 次 forward）。在 RTX 4060 Ti 16 GB（32 GB 内存）上，完整的两段式 2 MP 出图平均 **`36.3 s`**（加 Base 原生风格 LoRA 为 `37.2–39.0 s`），**比不加速的单段 1 MP 出图（`45.5 s`）快 20.3%**，像素数量为后者的两倍。
+`workflows/moss_base50_fast50_two_pass.json`（UI）与 `workflows/moss_base50_fast50_two_pass.api.json`（API）是**面向消费级显卡的 MOSS-Image-Base 50 步 2 MP 方案**：`MOSS-Image-Base` INT8 + `SkipLayerGuidanceDiTSimple`（block 22）+ 第一段 `fast_50`（`1248 × 832`，50 步 `euler / simple`，CFG 3.0，`48/100` 次 forward）→ `1.4×` Lanczos（`1728 × 1152`）→ 第二段 `refine`（9 步，`denoise 0.35`，`12/18` 次 forward）。在 RTX 4060 Ti 16 GB（32 GB 内存）上使用精简版 text encoder，完整的两段式 2 MP 出图平均 **`36.3 s`**（加 Base 原生风格 LoRA 为 `37.2–39.0 s`），**比不加速的单段 1 MP 出图（`45.5 s`）快 20.3%**，像素数量为后者的两倍。
 
 `workflows/moss_opd12_refine7_poster.json`（UI）与 `workflows/moss_opd12_refine7_poster.api.json`（API）的第一段使用 on-policy 蒸馏 LoRA（`moss_opd_fast12_v1.safetensors`），以 `CFG 1.0`、`euler / normal` 在 `832 × 1216` 下采样 12 步；经 Lanczos 放大到 `1152 × 1680` 后，第二段使用未蒸馏的模型与 `refine` 采样 7 步（`CFG 2.5`，`er_sde / simple`，`denoise 0.35`）。RTX 5080 上端到端耗时 `6.10 s`。
 
@@ -236,7 +273,7 @@ Warmup 列是各预设的内置值。节点上的 `warmup` 输入只对 `custom`
 
 #### RTX 5080 上的 17 NFE
 
-ComfyUI 0.46，INT8 底模，32 组画面，每组一个 seed，1.0 至 1.4 MP。耗时为采样节点的中位数，LoRA 由 `LoraLoaderModelOnly` 加载。
+ComfyUI 0.46，INT8 底模，32 组画面，每组一个 seed，1.0 至 1.4 MP。耗时仅为采样节点的中位数，LoRA 由 `LoraLoaderModelOnly` 加载。提示词由精简版 text encoder 编码，编码和解码不计入耗时。
 
 | 工作流 | NFE | 采样 | 加两个风格 LoRA | 无需修图即可使用 | 画坏的手 |
 |---|---:|---:|---:|---:|---:|

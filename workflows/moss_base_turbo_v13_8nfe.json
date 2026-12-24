@@ -244,14 +244,14 @@
     },
     {
       "id": 5,
-      "type": "MOSSRowW8A16CLIPLoader",
+      "type": "CLIPLoader",
       "pos": [
         520,
         760
       ],
       "size": [
         320,
-        58
+        106
       ],
       "flags": {},
       "order": 4,
@@ -261,10 +261,29 @@
           "localized_name": "clip_name",
           "name": "clip_name",
           "type": "COMBO",
-          "link": null,
           "widget": {
             "name": "clip_name"
-          }
+          },
+          "link": null
+        },
+        {
+          "localized_name": "type",
+          "name": "type",
+          "type": "COMBO",
+          "widget": {
+            "name": "type"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "device",
+          "name": "device",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "device"
+          },
+          "link": null
         }
       ],
       "outputs": [
@@ -277,15 +296,26 @@
           ]
         }
       ],
-      "title": "Row-W8A16 Slim TE (7.94 GB)",
+      "title": "Text encoder (official INT8)",
       "properties": {
-        "Node name for S&R": "MOSSRowW8A16CLIPLoader"
+        "Node name for S&R": "CLIPLoader",
+        "models": [
+          {
+            "name": "qwen3.5_9b_int8_convrot.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/text_encoders/qwen3.5_9b_int8_convrot.safetensors",
+            "directory": "text_encoders"
+          }
+        ]
       },
       "widgets_values": [
-        "qwen3.5_9b_row_w8a16_slim.safetensors"
+        "qwen3.5_9b_int8_convrot.safetensors",
+        "moss_image",
+        "default"
       ],
       "widgets_values_named": {
-        "clip_name": "qwen3.5_9b_row_w8a16_slim.safetensors"
+        "clip_name": "qwen3.5_9b_int8_convrot.safetensors",
+        "type": "moss_image",
+        "device": "default"
       }
     },
     {
@@ -325,7 +355,14 @@
       ],
       "title": "Flux2 VAE (small)",
       "properties": {
-        "Node name for S&R": "VAELoader"
+        "Node name for S&R": "VAELoader",
+        "models": [
+          {
+            "name": "flux2-vae_small.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/vae/flux2-vae_small.safetensors",
+            "directory": "vae"
+          }
+        ]
       },
       "widgets_values": [
         "flux2-vae_small.safetensors"

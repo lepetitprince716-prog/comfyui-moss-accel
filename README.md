@@ -1,9 +1,9 @@
 # comfyui-moss-accel
 
 Run MOSS-Image in ComfyUI with fewer DiT forwards, on the original model files.\
-Includes slim Qwen3.5-9B text encoder loaders for 7.94 GB W8A16 and 4.93 GB W4A8/FP8 checkpoints.
+One command installs the nodes, the models and a ready workflow.
 
-[简体中文](README.zh-CN.md) · [Workflows](#example-workflows) · [Benchmarks](#measured) · [Figures on Hugging Face](https://huggingface.co/kefallrain/comfyui-moss-accel) · [Apache-2.0](LICENSE)
+[简体中文](README.zh-CN.md) · [Install](#quickstart) · [For agents](AGENT_SETUP.md) · [Workflows](#example-workflows) · [Benchmarks](#measured) · [Figures on Hugging Face](https://huggingface.co/kefallrain/comfyui-moss-accel) · [Apache-2.0](LICENSE)
 
 **RTX 5080, MOSS-Image-Base INT8: 16.4 s → 2.9 s** median sampling time, from the original 50 steps to [17 NFE + Guide LoRA](#17-nfe--guide-lora). In a blind comparison against the 24-NFE workflow it was preferred in 49 of 64 votes. It needs one extra file, a 149 MB LoRA.
 
@@ -11,18 +11,55 @@ Includes slim Qwen3.5-9B text encoder loaders for 7.94 GB W8A16 and 4.93 GB W4A8
 
 ## Quickstart
 
-Built for the ComfyUI `v0.46.0` V3 node API, with no extra `pip` packages. From the directory containing `ComfyUI/`, run:
+You need ComfyUI `0.46.0` or newer, an NVIDIA GPU and about 20 GB of free disk space. All files are public.
+
+### One step
+
+- **Windows:** unpack [moss_image_setup.zip](https://github.com/lepetitprince716-prog/comfyui-moss-accel/releases/latest/download/moss_image_setup.zip) into your ComfyUI folder and double-click `install.bat`.
+- **Linux, or any terminal:** run this in the ComfyUI folder, with the Python that runs ComfyUI.
+
+```bash
+curl -fL -o install_moss.py https://raw.githubusercontent.com/lepetitprince716-prog/comfyui-moss-accel/main/install.py && python install_moss.py
+```
+
+The installer adds these nodes, downloads the four files (15.6 GB), checks each one and puts the workflow in the Workflows list. Restart ComfyUI, open `moss_base_guide_17nfe` and press **Run**. If a download stops, run it again and it continues. It never overwrites a file.
+
+For another workflow add `--workflow` and its name, for every file `--all`. If your models are in another folder, add `--models` and its path. `HF_ENDPOINT` sets a Hugging Face mirror.
+
+### With an agent
+
+Copy this into Claude Code, Codex or another agent on the same computer. The steps are in [AGENT_SETUP.md](AGENT_SETUP.md).
+
+```text
+Set up MOSS-Image 17 NFE + Guide LoRA in my ComfyUI.
+
+1. Read https://raw.githubusercontent.com/lepetitprince716-prog/comfyui-moss-accel/main/AGENT_SETUP.md and follow it.
+2. Find my ComfyUI folder. If there are several, ask me which one.
+3. Run the installer with --dry-run, tell me the download size and wait for my yes.
+4. Run it with --yes, restart ComfyUI and run the workflow moss_base_guide_17nfe once.
+5. Show me the picture. Do not change the sampler, CFG, sigmas, negative prompt or Guide LoRA strength.
+```
+
+### By hand
+
+From the directory containing `ComfyUI/`, run:
 
 ```bash
 git clone https://github.com/lepetitprince716-prog/comfyui-moss-accel.git ComfyUI/custom_nodes/comfyui-moss-accel
 ```
 
-Restart ComfyUI, then pick a workflow and select your own model files in the loader nodes. This repository does not ship weights.
+| File | Folder | Size |
+|---|---|---:|
+| [moss_image_base_int8_convrot.safetensors](https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/diffusion_models/moss_image_base_int8_convrot.safetensors) | `ComfyUI/models/diffusion_models` | 5.41 GB |
+| [qwen3.5_9b_int8_convrot.safetensors](https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/text_encoders/qwen3.5_9b_int8_convrot.safetensors) | `ComfyUI/models/text_encoders` | 9.75 GB |
+| [flux2-vae_small.safetensors](https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/vae/flux2-vae_small.safetensors) | `ComfyUI/models/vae` | 0.25 GB |
+| [moss_base_guide_r32.safetensors](https://huggingface.co/kefallrain/comfyui-moss-accel/resolve/main/loras/moss_base_guide_r32.safetensors) | `ComfyUI/models/loras` | 0.15 GB |
 
-- **MOSS-Image-Base:** put [moss_base_guide_r32.safetensors](https://huggingface.co/kefallrain/comfyui-moss-accel/resolve/main/loras/moss_base_guide_r32.safetensors) in `ComfyUI/models/loras` and open [moss_base_guide_17nfe.json](workflows/moss_base_guide_17nfe.json).
-- **MOSS-Image with an upscale pass:** open [moss_accel_two_pass.json](workflows/moss_accel_two_pass.json).
+Restart ComfyUI and open [moss_base_guide_17nfe.json](workflows/moss_base_guide_17nfe.json). The other workflows name their files in the loader nodes, and [models.json](models.json) has every address, size and SHA-256.
 
-To use the node in an existing graph, place **MOSS-Image Accelerate** on the `MODEL` line just before the sampler:
+### In your own graph
+
+Place **MOSS-Image Accelerate** on the `MODEL` line just before the sampler:
 
 ```text
 UNETLoader -> (LoraLoaderModelOnly) -> ModelSamplingAuraFlow -> MOSS-Image Accelerate -> KSampler
@@ -30,11 +67,11 @@ UNETLoader -> (LoraLoaderModelOnly) -> ModelSamplingAuraFlow -> MOSS-Image Accel
 
 ### Optional slim Qwen3.5-9B text encoder loaders
 
-Two built-in loaders for Qwen3.5-9B checkpoints stripped of unused `lm_head`, `visual`, and `mtp` weights:
+You do not need these for the example workflows, which load the official INT8 encoder with ComfyUI's `CLIPLoader`. They are for Qwen3.5-9B checkpoints stripped of unused `lm_head`, `visual`, and `mtp` weights:
 - **`Load MOSS Row-W8A16 Slim Text Encoder`** (`MOSSRowW8A16CLIPLoader`): loads unrotated `7.94 GB` per-row INT8 + BF16-activation checkpoints (without `comfy_quant` metadata) via ComfyUI `v0.46+` file-backed `aimdo` `ModelMMAP` + `ModelPatcherDynamic` (`0.73 s` assembly, `+0.13 GB` CPU private commit; automatically falls back to buffered zero-mmap streaming on older ComfyUI). Directly assigns non-quantized leaf parameters instead of calling `layer.load_state_dict(..., strict=False)` to avoid ComfyUI `v0.46`'s ~22 GB FP32 zero-fill RAM spike ([Comfy-Org/ComfyUI#18019](https://github.com/Comfy-Org/ComfyUI/issues/18019)). Rejects `comfy_quant` checkpoints (such as official `int8_convrot` and `w4a8_gptq`) before loading so ConvRot weights are never silently misapplied.
 - **`Load MOSS Slim Text Encoder (W4A8 / FP8)`** (`MOSSSlimCLIPLoader`): header-only `<1 ms` safetensors key inspection for `4.93 GB` stripped W4A8/FP8 checkpoints on 8–12 GB GPUs.
 
-`qwen3.5_9b_row_w8a16_slim.safetensors` is not hosted separately in this release. For the official checkpoints from [`Comfy-Org/MOSS-Image`](https://huggingface.co/Comfy-Org/MOSS-Image/tree/main/text_encoders) — `qwen3.5_9b_w4a8_gptq.safetensors` (`7.34 GB`), `qwen3.5_9b_int8_convrot.safetensors` (`9.75 GB`), or `qwen3.5_9b_bf16.safetensors` (`19.31 GB`) — replace `MOSSRowW8A16CLIPLoader` in example workflows with ComfyUI's built-in `CLIPLoader` (`type="moss_image"`) or `MOSSSlimCLIPLoader`.
+`qwen3.5_9b_row_w8a16_slim.safetensors` is not available for download. For the official checkpoints from [`Comfy-Org/MOSS-Image`](https://huggingface.co/Comfy-Org/MOSS-Image/tree/main/text_encoders) — `qwen3.5_9b_w4a8_gptq.safetensors` (`7.34 GB`), `qwen3.5_9b_int8_convrot.safetensors` (`9.75 GB`), or `qwen3.5_9b_bf16.safetensors` (`19.31 GB`) — use ComfyUI's built-in `CLIPLoader` with `type="moss_image"`.
 
 Each sampling logs one line, for example:
 `MOSS-Image Accelerate: preset fast, 25 steps (coverage 1.00, 25.00 equivalent steps), plan FFFFFFFFFCSFCSFCSFCSFCSFF, forwards 35 of 50 (plan 35), served F15 C5 S5`.
@@ -69,16 +106,16 @@ For **MOSS-Image-Base**, start with [17 NFE + Guide LoRA](#17-nfe--guide-lora). 
 | OPD poster (SFT-only legacy) | [JSON](workflows/moss_opd12_refine7_poster.json) | [JSON](workflows/moss_opd12_refine7_poster.api.json) | 12-step distilled pass at CFG 1 → `refine` (7) |
 | **Base 17 NFE + Guide LoRA** | [JSON](workflows/moss_base_guide_17nfe.json) | [JSON](workflows/moss_base_guide_17nfe.api.json) | `moss_base_guide_r32.safetensors`, 13 steps / 17 NFE (~5.9×) |
 | **Base training-free reference** | [JSON](workflows/moss_base_tcfg20.json) | [JSON](workflows/moss_base_tcfg20.api.json) | `tcfg_20`, 20 steps / 33 NFE (~3.0×) |
-| **Turbo v1.3 template** | [JSON](workflows/moss_base_turbo_v13_8nfe.json) | [JSON](workflows/moss_base_turbo_v13_8nfe.api.json) | 8 Euler steps / 8 NFE, `tail_dense`, shift 5, power 1.4 |
+| Turbo v1.3 template, **weights not released** | [JSON](workflows/moss_base_turbo_v13_8nfe.json) | [JSON](workflows/moss_base_turbo_v13_8nfe.api.json) | 8 Euler steps / 8 NFE, `tail_dense`, shift 5, power 1.4 |
 | Base restarted AB2 (4× sweet spot) | [JSON](workflows/moss_base_ab2_24nfe.json) | [JSON](workflows/moss_base_ab2_24nfe.api.json) | `tcfg_15`, 15 steps / 24 NFE (~4.0×) |
 | Base restarted AB2 (speed comparison) | [JSON](workflows/moss_base_ab2_20nfe.json) | [JSON](workflows/moss_base_ab2_20nfe.api.json) | `tcfg_15_reuse20`, 15 steps / 20 NFE (~5.0×) |
 | Base restarted AB2, 10 steps | [JSON](workflows/moss_base_ab2_17nfe.json) | [JSON](workflows/moss_base_ab2_17nfe.api.json) | `exact` with `FFFFFFFNNN`, 10 steps / 17 NFE (~5.9×) |
 | Base CFG reuse with restarted AB2 (5.3× eager) | — | [JSON](workflows/moss_base_ab2_19nfe.api.json) | `tcfg_15_reuse19`, 15 steps / 19 NFE (~5.3×) |
-| All-in-one Quant LoRA + restarted AB2 | [JSON](workflows/moss_base_quant_lora_ab2_24nfe.json) | — | `MOSSRowW8A16CLIPLoader` + `MOSSQuantLoRADelivery` + `tcfg_15` (24 NFE) |
+| All-in-one Quant LoRA + restarted AB2 | [JSON](workflows/moss_base_quant_lora_ab2_24nfe.json) | — | `MOSSQuantLoRADelivery` + `tcfg_15` (24 NFE) |
 | Base Turbo v1 standalone (10 NFE) | [JSON](workflows/moss_base_turbo_10nfe.json) | [JSON](workflows/moss_base_turbo_10nfe.api.json) | 10 steps / 10 NFE (`BasicGuider`, `euler` + `MOSSTailDenseScheduler(tail_power=1.4)`, standalone INT8/BF16 + optional Base style LoRA) |
 | Base Turbo v1 LoRA over Base INT8 (10 NFE) | [JSON](workflows/moss_base_turbo_lora_10nfe.json) | [JSON](workflows/moss_base_turbo_lora_10nfe.api.json) | 10 steps / 10 NFE (`BasicGuider`, `MOSSTailDenseScheduler(tail_power=1.4)`, `MOSSQuantLoRADelivery` `speed` slot + optional Base style LoRA) |
 
-The **v1.3** template requires matching weights, not included here. Select a pre-merged checkpoint in `UNETLoader` and leave `speed` empty, or use stock Base with a v1.3 Split-QKV adapter in `speed` at 1.0. Both use a single positive prompt through `BasicGuider`, without SLG. Style and character adapters run in parallel with the INT8 model.
+The **v1.3** template cannot run yet: its weights are not released. With matching weights, select a pre-merged checkpoint in `UNETLoader` and leave `speed` empty, or use stock Base with a v1.3 Split-QKV adapter in `speed` at 1.0. Both use a single positive prompt through `BasicGuider`, without SLG. Style and character adapters run in parallel with the INT8 model.
 
 For custom inference code, [compile_int8.py](compile_int8.py) provides opaque ConvRot-256 and NHD SageAttention operations. Use `int8_linear` and `sage_nhd` in a fixed-shape block, then call `compile_block(block)` to preserve intermediate BF16 rounding. This requires compatible PyTorch, Comfy Kitchen and SageAttention builds and is off in all workflows.
 
@@ -99,9 +136,9 @@ For custom inference code, [compile_int8.py](compile_int8.py) provides opaque Co
 
 `workflows/moss_accel_two_pass.json` (ComfyUI UI format) and `workflows/moss_accel_two_pass.api.json` (API format) are the same graph: a two-pass MOSS-Image run, a `1024 × 1024` base image at 25 steps followed by a lanczos upscale to `1456 × 1456` and a 7-step pass at `denoise 0.35`. It carries two acceleration nodes: the base sampler runs behind one set to `fast`, the upscale sampler behind a second one set to `refine`, the preset made for a partial-denoise pass. Each pass ends in a preview or save, so the base image can be judged before the upscale spends its steps. Change `preset` on either node to try the others; set a node to `off` to get the plain sampler for that pass.
 
-The UI file also holds an A/B module that runs the same seeds through the plain `25 + 9` sampler and puts each stage next to the accelerated one in an image compare node. Those nodes are bypassed, so a normal run costs nothing extra; enable them to compare. The model file names are placeholders (`moss_image.safetensors`, `qwen3.5_9b.safetensors`, `flux2_vae.safetensors`, `style_lora.safetensors`): pick your own files in the loader nodes. The style LoRA node is bypassed by default.
+The UI file also holds an A/B module that runs the same seeds through the plain `25 + 9` sampler and puts each stage next to the accelerated one in an image compare node. Those nodes are bypassed, so a normal run costs nothing extra; enable them to compare. The style LoRA node is bypassed by default, and its file name is a placeholder.
 
-`workflows/moss_base50_fast50_two_pass.json` (UI) and `workflows/moss_base50_fast50_two_pass.api.json` (API) demonstrate the **MOSS-Image-Base 50-step 2-Megapixel consumer stack**: `MOSSRowW8A16CLIPLoader` (`7.94 GB` slim TE) + `MOSS-Image-Base` INT8 + `SkipLayerGuidanceDiTSimple` (block 22) + Pass 1 `fast_50` (`1248 × 832`, 50 steps `euler / simple`, CFG 3.0, `48/100` forwards) → `1.4×` Lanczos (`1728 × 1152`) → Pass 2 `refine` (9 steps `denoise 0.35`, `12/18` forwards). On an RTX 4060 Ti 16 GB (32 GB RAM), full 2-pass 2 MP renders average **`36.3 s`** (`37.2–39.0 s` with a Base-native style LoRA) — **20.3% faster than a single unaccelerated 1 MP render (`45.5 s`)**, at double the pixel count.
+`workflows/moss_base50_fast50_two_pass.json` (UI) and `workflows/moss_base50_fast50_two_pass.api.json` (API) demonstrate the **MOSS-Image-Base 50-step 2-Megapixel consumer stack**: `MOSS-Image-Base` INT8 + `SkipLayerGuidanceDiTSimple` (block 22) + Pass 1 `fast_50` (`1248 × 832`, 50 steps `euler / simple`, CFG 3.0, `48/100` forwards) → `1.4×` Lanczos (`1728 × 1152`) → Pass 2 `refine` (9 steps `denoise 0.35`, `12/18` forwards). On an RTX 4060 Ti 16 GB (32 GB RAM) with the slim text encoder, full 2-pass 2 MP renders average **`36.3 s`** (`37.2–39.0 s` with a Base-native style LoRA) — **20.3% faster than a single unaccelerated 1 MP render (`45.5 s`)**, at double the pixel count.
 
 `workflows/moss_opd12_refine7_poster.json` (UI) and `workflows/moss_opd12_refine7_poster.api.json` (API) pair a 12-step `CFG 1.0` (`euler / normal`) on-policy distilled Pass 1 (`832 × 1216`, `moss_opd_fast12_v1.safetensors`) with a Lanczos upscale to `1152 × 1680` and a 7-step un-distilled `refine` Pass 2 (`CFG 2.5`, `er_sde / simple`, `denoise 0.35`, `6.10 s` end-to-end on an RTX 5080).
 
@@ -236,7 +273,7 @@ Against the alternatives on the same base: Apache-2.0 and zero-training, with no
 
 #### 17 NFE on an RTX 5080
 
-ComfyUI 0.46, INT8 base, 32 scenes at one seed each, 1.0 to 1.4 megapixels. Times are medians for the sampler node, with LoRAs in `LoraLoaderModelOnly`.
+ComfyUI 0.46, INT8 base, 32 scenes at one seed each, 1.0 to 1.4 megapixels. Times are medians for the sampler node alone, with LoRAs in `LoraLoaderModelOnly`. The prompts were encoded with the slim text encoder; encoding and decoding are not in these times.
 
 | Workflow | NFE | Sampling | With two style LoRAs | Usable without repair | Broken hands |
 |---|---:|---:|---:|---:|---:|

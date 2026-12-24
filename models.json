@@ -1,0 +1,130 @@
+{
+  "files": [
+    {
+      "name": "moss_image_base_int8_convrot.safetensors",
+      "folder": "diffusion_models",
+      "bytes": 5413698958,
+      "sha256": "f601c1e1161915fb3fea003da0c1782e374dd960fbb3978bc0e4e3fa1f2d8e6f",
+      "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/diffusion_models/moss_image_base_int8_convrot.safetensors"
+    },
+    {
+      "name": "qwen3.5_9b_int8_convrot.safetensors",
+      "folder": "text_encoders",
+      "bytes": 9748121532,
+      "sha256": "32e3787472f708fa5f83624acbf5ef23f7fc89c439e05065ea57cfe5a97f025a",
+      "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/text_encoders/qwen3.5_9b_int8_convrot.safetensors"
+    },
+    {
+      "name": "flux2-vae_small.safetensors",
+      "folder": "vae",
+      "bytes": 249521340,
+      "sha256": "d8d52ba036475f5fb07c8b435e176d3d97ebfa82f0d1a1c317f9cc1e25bd013b",
+      "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/vae/flux2-vae_small.safetensors"
+    },
+    {
+      "name": "moss_base_guide_r32.safetensors",
+      "folder": "loras",
+      "bytes": 148697696,
+      "sha256": "6462ea80f8de820389b5e2553578456a7b4272ea275b1e922665fca1c2d6c31c",
+      "url": "https://huggingface.co/kefallrain/comfyui-moss-accel/resolve/main/loras/moss_base_guide_r32.safetensors"
+    },
+    {
+      "name": "moss_image_sft_int8_convrot.safetensors",
+      "folder": "diffusion_models",
+      "bytes": 5413698958,
+      "sha256": "b4d1475bc7eeffd7b809e82ea13a1fba1fb85c4e18365af3813722faa5c0fe4f",
+      "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/diffusion_models/moss_image_sft_int8_convrot.safetensors"
+    },
+    {
+      "name": "moss_base_turbo_v1_int8_convrot.safetensors",
+      "folder": "diffusion_models",
+      "bytes": 5413698934,
+      "sha256": "534dd15d2cc356c331c56116dea389ab4951be55f0fc30e67267de2e39b0c975",
+      "url": "https://huggingface.co/kefallrain/comfyui-moss-accel/resolve/main/diffusion_models/moss_base_turbo_v1_int8_convrot.safetensors"
+    },
+    {
+      "name": "moss_base_turbo_v1_split_qkv.safetensors",
+      "folder": "loras",
+      "bytes": 1194320168,
+      "sha256": "8a5341a47d83045fed6eb341e638dfa2690905ee6b8cac8a8905e04dae75743f",
+      "url": "https://huggingface.co/kefallrain/comfyui-moss-accel/resolve/main/loras/moss_base_turbo_v1_split_qkv.safetensors"
+    },
+    {
+      "name": "moss_opd_fast12_v1.safetensors",
+      "folder": "loras",
+      "bytes": 310705424,
+      "sha256": "aefad581a59fed6f5d19e33a06ace9cb847b281b5887fc340cae8cbaece62da9",
+      "url": "https://civitai.com/api/download/models/3487510?fileId=3395892"
+    }
+  ],
+  "workflows": {
+    "moss_base_guide_17nfe": [
+      "moss_image_base_int8_convrot.safetensors",
+      "qwen3.5_9b_int8_convrot.safetensors",
+      "flux2-vae_small.safetensors",
+      "moss_base_guide_r32.safetensors"
+    ],
+    "moss_base_ab2_17nfe": [
+      "moss_image_base_int8_convrot.safetensors",
+      "qwen3.5_9b_int8_convrot.safetensors",
+      "flux2-vae_small.safetensors"
+    ],
+    "moss_base_ab2_19nfe": [
+      "moss_image_base_int8_convrot.safetensors",
+      "qwen3.5_9b_int8_convrot.safetensors",
+      "flux2-vae_small.safetensors"
+    ],
+    "moss_base_ab2_20nfe": [
+      "moss_image_base_int8_convrot.safetensors",
+      "qwen3.5_9b_int8_convrot.safetensors",
+      "flux2-vae_small.safetensors"
+    ],
+    "moss_base_ab2_24nfe": [
+      "moss_image_base_int8_convrot.safetensors",
+      "qwen3.5_9b_int8_convrot.safetensors",
+      "flux2-vae_small.safetensors"
+    ],
+    "moss_base_quant_lora_ab2_24nfe": [
+      "moss_image_base_int8_convrot.safetensors",
+      "qwen3.5_9b_int8_convrot.safetensors",
+      "flux2-vae_small.safetensors"
+    ],
+    "moss_base_tcfg20": [
+      "moss_image_base_int8_convrot.safetensors",
+      "qwen3.5_9b_int8_convrot.safetensors",
+      "flux2-vae_small.safetensors"
+    ],
+    "moss_base50_fast50_two_pass": [
+      "moss_image_base_int8_convrot.safetensors",
+      "qwen3.5_9b_int8_convrot.safetensors",
+      "flux2-vae_small.safetensors"
+    ],
+    "moss_base_turbo_10nfe": [
+      "moss_base_turbo_v1_int8_convrot.safetensors",
+      "qwen3.5_9b_int8_convrot.safetensors",
+      "flux2-vae_small.safetensors"
+    ],
+    "moss_base_turbo_lora_10nfe": [
+      "moss_image_base_int8_convrot.safetensors",
+      "qwen3.5_9b_int8_convrot.safetensors",
+      "flux2-vae_small.safetensors",
+      "moss_base_turbo_v1_split_qkv.safetensors"
+    ],
+    "moss_accel_two_pass": [
+      "moss_image_sft_int8_convrot.safetensors",
+      "qwen3.5_9b_int8_convrot.safetensors",
+      "flux2-vae_small.safetensors"
+    ],
+    "moss_opd12_refine7_poster": [
+      "moss_image_sft_int8_convrot.safetensors",
+      "qwen3.5_9b_int8_convrot.safetensors",
+      "flux2-vae_small.safetensors",
+      "moss_opd_fast12_v1.safetensors"
+    ]
+  },
+  "unreleased": {
+    "moss_base_turbo_v13_8nfe": [
+      "moss_base_turbo_v13_int8_convrot.safetensors"
+    ]
+  }
+}

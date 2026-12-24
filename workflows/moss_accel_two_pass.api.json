@@ -93,13 +93,13 @@
   },
   "14": {
     "inputs": {
-      "clip_name": "qwen3.5_9b.safetensors",
+      "clip_name": "qwen3.5_9b_int8_convrot.safetensors",
       "type": "moss_image",
       "device": "default"
     },
     "class_type": "CLIPLoader",
     "_meta": {
-      "title": "Text encoder"
+      "title": "Text encoder (official INT8)"
     }
   },
   "16": {
@@ -168,7 +168,7 @@
   },
   "21": {
     "inputs": {
-      "unet_name": "moss_image.safetensors",
+      "unet_name": "moss_image_sft_int8_convrot.safetensors",
       "weight_dtype": "default"
     },
     "class_type": "UNETLoader",
@@ -256,7 +256,7 @@
   },
   "26": {
     "inputs": {
-      "vae_name": "flux2_vae.safetensors"
+      "vae_name": "flux2-vae_small.safetensors"
     },
     "class_type": "VAELoader",
     "_meta": {

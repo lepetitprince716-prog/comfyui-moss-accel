@@ -48,7 +48,14 @@
       ],
       "title": "MOSS-Image-Base DiT (INT8 convrot)",
       "properties": {
-        "Node name for S&R": "UNETLoader"
+        "Node name for S&R": "UNETLoader",
+        "models": [
+          {
+            "name": "moss_image_base_int8_convrot.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/diffusion_models/moss_image_base_int8_convrot.safetensors",
+            "directory": "diffusion_models"
+          }
+        ]
       },
       "widgets_values": [
         "moss_image_base_int8_convrot.safetensors",
@@ -329,14 +336,14 @@
     },
     {
       "id": 5,
-      "type": "MOSSRowW8A16CLIPLoader",
+      "type": "CLIPLoader",
       "pos": [
         520,
         760
       ],
       "size": [
         320,
-        58
+        106
       ],
       "flags": {},
       "order": 4,
@@ -346,10 +353,29 @@
           "localized_name": "clip_name",
           "name": "clip_name",
           "type": "COMBO",
-          "link": null,
           "widget": {
             "name": "clip_name"
-          }
+          },
+          "link": null
+        },
+        {
+          "localized_name": "type",
+          "name": "type",
+          "type": "COMBO",
+          "widget": {
+            "name": "type"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "device",
+          "name": "device",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "device"
+          },
+          "link": null
         }
       ],
       "outputs": [
@@ -363,15 +389,26 @@
           ]
         }
       ],
-      "title": "Row-W8A16 Slim TE (7.94 GB)",
+      "title": "Text encoder (official INT8)",
       "properties": {
-        "Node name for S&R": "MOSSRowW8A16CLIPLoader"
+        "Node name for S&R": "CLIPLoader",
+        "models": [
+          {
+            "name": "qwen3.5_9b_int8_convrot.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/text_encoders/qwen3.5_9b_int8_convrot.safetensors",
+            "directory": "text_encoders"
+          }
+        ]
       },
       "widgets_values": [
-        "qwen3.5_9b_row_w8a16_slim.safetensors"
+        "qwen3.5_9b_int8_convrot.safetensors",
+        "moss_image",
+        "default"
       ],
       "widgets_values_named": {
-        "clip_name": "qwen3.5_9b_row_w8a16_slim.safetensors"
+        "clip_name": "qwen3.5_9b_int8_convrot.safetensors",
+        "type": "moss_image",
+        "device": "default"
       }
     },
     {
@@ -411,7 +448,14 @@
       ],
       "title": "Flux2 VAE (small)",
       "properties": {
-        "Node name for S&R": "VAELoader"
+        "Node name for S&R": "VAELoader",
+        "models": [
+          {
+            "name": "flux2-vae_small.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/vae/flux2-vae_small.safetensors",
+            "directory": "vae"
+          }
+        ]
       },
       "widgets_values": [
         "flux2-vae_small.safetensors"
@@ -1118,10 +1162,10 @@
         "cwc_role": "guide"
       },
       "widgets_values": [
-        "# MOSS Acceleration Suite v2.0 — All-in-One Flagship (INT8 Quant LoRA + 24 NFE AB2)\n\n**Stack:** `MOSSRowW8A16CLIPLoader` (7.94 GB slim TE, zero RAM spike) → `MOSSQuantLoRADelivery` (parallel BF16 residuals on INT8 ConvRot with zero base requantization) → `ModelSamplingAuraFlow (5.0)` → `SLG Block 22` → `MOSSImageAccelerate (tcfg_15)` → `MOSSPinnedTCFGScheduler` + `MOSSRestartedAB2Sampler`.\n\n**How to use:**\n1. Select your local model files in `UNETLoader`, `MOSSRowW8A16CLIPLoader`, and `VAELoader`.\n2. Optionally pick up to 3 `.safetensors` LoRAs in `MOSSQuantLoRADelivery` (`style` / `speed` / `character`; leave `(none)` to bypass).\n3. Switch `MOSSImageAccelerate.preset` to `tcfg_15_reuse20` for 20-NFE (5.0x), or see `moss_base_tcfg20.json` (3.0x) for maximum LoRA margin."
+        "# MOSS Acceleration Suite v2.0 — All-in-One Flagship (INT8 Quant LoRA + 24 NFE AB2)\n\n**Stack:** `MOSSQuantLoRADelivery` (parallel BF16 residuals on INT8 ConvRot with zero base requantization) → `ModelSamplingAuraFlow (5.0)` → `SLG Block 22` → `MOSSImageAccelerate (tcfg_15)` → `MOSSPinnedTCFGScheduler` + `MOSSRestartedAB2Sampler`.\n\n**How to use:**\n1. Optionally pick up to 3 `.safetensors` LoRAs in `MOSSQuantLoRADelivery` (`style` / `speed` / `character`; leave `(none)` to bypass).\n2. Switch `MOSSImageAccelerate.preset` to `tcfg_15_reuse20` for 20-NFE (5.0x), or see `moss_base_tcfg20.json` (3.0x) for maximum LoRA margin."
       ],
       "widgets_values_named": {
-        "text": "# MOSS Acceleration Suite v2.0 — All-in-One Flagship (INT8 Quant LoRA + 24 NFE AB2)\n\n**Stack:** `MOSSRowW8A16CLIPLoader` (7.94 GB slim TE, zero RAM spike) → `MOSSQuantLoRADelivery` (parallel BF16 residuals on INT8 ConvRot with zero base requantization) → `ModelSamplingAuraFlow (5.0)` → `SLG Block 22` → `MOSSImageAccelerate (tcfg_15)` → `MOSSPinnedTCFGScheduler` + `MOSSRestartedAB2Sampler`.\n\n**How to use:**\n1. Select your local model files in `UNETLoader`, `MOSSRowW8A16CLIPLoader`, and `VAELoader`.\n2. Optionally pick up to 3 `.safetensors` LoRAs in `MOSSQuantLoRADelivery` (`style` / `speed` / `character`; leave `(none)` to bypass).\n3. Switch `MOSSImageAccelerate.preset` to `tcfg_15_reuse20` for 20-NFE (5.0x), or see `moss_base_tcfg20.json` (3.0x) for maximum LoRA margin."
+        "text": "# MOSS Acceleration Suite v2.0 — All-in-One Flagship (INT8 Quant LoRA + 24 NFE AB2)\n\n**Stack:** `MOSSQuantLoRADelivery` (parallel BF16 residuals on INT8 ConvRot with zero base requantization) → `ModelSamplingAuraFlow (5.0)` → `SLG Block 22` → `MOSSImageAccelerate (tcfg_15)` → `MOSSPinnedTCFGScheduler` + `MOSSRestartedAB2Sampler`.\n\n**How to use:**\n1. Optionally pick up to 3 `.safetensors` LoRAs in `MOSSQuantLoRADelivery` (`style` / `speed` / `character`; leave `(none)` to bypass).\n2. Switch `MOSSImageAccelerate.preset` to `tcfg_15_reuse20` for 20-NFE (5.0x), or see `moss_base_tcfg20.json` (3.0x) for maximum LoRA margin."
       },
       "color": "#432",
       "bgcolor": "#653"

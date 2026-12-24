@@ -157,17 +157,24 @@
           ]
         }
       ],
-      "title": "Qwen3.5 9B text encoder",
+      "title": "Text encoder (official INT8)",
       "properties": {
-        "Node name for S&R": "CLIPLoader"
+        "Node name for S&R": "CLIPLoader",
+        "models": [
+          {
+            "name": "qwen3.5_9b_int8_convrot.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/text_encoders/qwen3.5_9b_int8_convrot.safetensors",
+            "directory": "text_encoders"
+          }
+        ]
       },
       "widgets_values": [
-        "qwen3.5_9b.safetensors",
+        "qwen3.5_9b_int8_convrot.safetensors",
         "moss_image",
         "default"
       ],
       "widgets_values_named": {
-        "clip_name": "qwen3.5_9b.safetensors",
+        "clip_name": "qwen3.5_9b_int8_convrot.safetensors",
         "type": "moss_image",
         "device": "default"
       }
@@ -604,7 +611,14 @@
       ],
       "title": "Pass-1 Fast-12 OPD LoRA",
       "properties": {
-        "Node name for S&R": "LoraLoaderModelOnly"
+        "Node name for S&R": "LoraLoaderModelOnly",
+        "models": [
+          {
+            "name": "moss_opd_fast12_v1.safetensors",
+            "url": "https://civitai.com/api/download/models/3487510?fileId=3395892",
+            "directory": "loras"
+          }
+        ]
       },
       "widgets_values": [
         "moss_opd_fast12_v1.safetensors",
@@ -1021,7 +1035,14 @@
       ],
       "title": "Load MOSS-Image DiT (INT8)",
       "properties": {
-        "Node name for S&R": "UNETLoader"
+        "Node name for S&R": "UNETLoader",
+        "models": [
+          {
+            "name": "moss_image_sft_int8_convrot.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/diffusion_models/moss_image_sft_int8_convrot.safetensors",
+            "directory": "diffusion_models"
+          }
+        ]
       },
       "widgets_values": [
         "moss_image_sft_int8_convrot.safetensors",
@@ -1156,13 +1177,20 @@
       ],
       "title": "FLUX.2 VAE",
       "properties": {
-        "Node name for S&R": "VAELoader"
+        "Node name for S&R": "VAELoader",
+        "models": [
+          {
+            "name": "flux2-vae_small.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/vae/flux2-vae_small.safetensors",
+            "directory": "vae"
+          }
+        ]
       },
       "widgets_values": [
-        "flux2_vae.safetensors"
+        "flux2-vae_small.safetensors"
       ],
       "widgets_values_named": {
-        "vae_name": "flux2_vae.safetensors"
+        "vae_name": "flux2-vae_small.safetensors"
       }
     },
     {

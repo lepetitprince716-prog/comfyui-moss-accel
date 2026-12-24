@@ -48,7 +48,14 @@
       ],
       "title": "MOSS-Image-Base DiT",
       "properties": {
-        "Node name for S&R": "UNETLoader"
+        "Node name for S&R": "UNETLoader",
+        "models": [
+          {
+            "name": "moss_image_base_int8_convrot.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/diffusion_models/moss_image_base_int8_convrot.safetensors",
+            "directory": "diffusion_models"
+          }
+        ]
       },
       "widgets_values": [
         "moss_image_base_int8_convrot.safetensors",
@@ -274,14 +281,14 @@
     },
     {
       "id": 5,
-      "type": "MOSSRowW8A16CLIPLoader",
+      "type": "CLIPLoader",
       "pos": [
         520,
         1180
       ],
       "size": [
         280,
-        58
+        106
       ],
       "flags": {},
       "order": 1,
@@ -293,6 +300,25 @@
           "type": "COMBO",
           "widget": {
             "name": "clip_name"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "type",
+          "name": "type",
+          "type": "COMBO",
+          "widget": {
+            "name": "type"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "device",
+          "name": "device",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "device"
           },
           "link": null
         }
@@ -308,15 +334,26 @@
           ]
         }
       ],
-      "title": "Row-W8A16 Slim TE (7.94 GB)",
+      "title": "Text encoder (official INT8)",
       "properties": {
-        "Node name for S&R": "MOSSRowW8A16CLIPLoader"
+        "Node name for S&R": "CLIPLoader",
+        "models": [
+          {
+            "name": "qwen3.5_9b_int8_convrot.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/text_encoders/qwen3.5_9b_int8_convrot.safetensors",
+            "directory": "text_encoders"
+          }
+        ]
       },
       "widgets_values": [
-        "qwen3.5_9b_row_w8a16_slim.safetensors"
+        "qwen3.5_9b_int8_convrot.safetensors",
+        "moss_image",
+        "default"
       ],
       "widgets_values_named": {
-        "clip_name": "qwen3.5_9b_row_w8a16_slim.safetensors"
+        "clip_name": "qwen3.5_9b_int8_convrot.safetensors",
+        "type": "moss_image",
+        "device": "default"
       }
     },
     {
@@ -358,13 +395,20 @@
       ],
       "title": "Flux2 VAE",
       "properties": {
-        "Node name for S&R": "VAELoader"
+        "Node name for S&R": "VAELoader",
+        "models": [
+          {
+            "name": "flux2-vae_small.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/vae/flux2-vae_small.safetensors",
+            "directory": "vae"
+          }
+        ]
       },
       "widgets_values": [
-        "flux2_vae.safetensors"
+        "flux2-vae_small.safetensors"
       ],
       "widgets_values_named": {
-        "vae_name": "flux2_vae.safetensors"
+        "vae_name": "flux2-vae_small.safetensors"
       }
     },
     {
@@ -1320,10 +1364,10 @@
         "cwc_role": "guide"
       },
       "widgets_values": [
-        "# MOSS-Image-Base 50-step (fast_50) + 2MP Refine (Row-W8A16 Slim TE)\n\n**Flow:** 01 Prompts & Latent → 02a Model & Loaders → 02b Model & Loaders → 04 Pass 1: 1 MP (50st fast 50) → 05 Pass 2: 2 MP HiRes (9st refine)\n\n**Controls (edit here):**\n- Positive Prompt (3-paragraph prose)\n- Negative Prompt\n- Pass 1 Latent (1 MP)\n\n**Optional (select group + `Ctrl+B`):**\n- **03 Optional Style LoRA**"
+        "# MOSS-Image-Base 50-step (fast_50) + 2MP Refine\n\n**Flow:** 01 Prompts & Latent → 02a Model & Loaders → 02b Model & Loaders → 04 Pass 1: 1 MP (50st fast 50) → 05 Pass 2: 2 MP HiRes (9st refine)\n\n**Controls (edit here):**\n- Positive Prompt (3-paragraph prose)\n- Negative Prompt\n- Pass 1 Latent (1 MP)\n\n**Optional (select group + `Ctrl+B`):**\n- **03 Optional Style LoRA**"
       ],
       "widgets_values_named": {
-        "text": "# MOSS-Image-Base 50-step (fast_50) + 2MP Refine (Row-W8A16 Slim TE)\n\n**Flow:** 01 Prompts & Latent → 02a Model & Loaders → 02b Model & Loaders → 04 Pass 1: 1 MP (50st fast 50) → 05 Pass 2: 2 MP HiRes (9st refine)\n\n**Controls (edit here):**\n- Positive Prompt (3-paragraph prose)\n- Negative Prompt\n- Pass 1 Latent (1 MP)\n\n**Optional (select group + `Ctrl+B`):**\n- **03 Optional Style LoRA**"
+        "text": "# MOSS-Image-Base 50-step (fast_50) + 2MP Refine\n\n**Flow:** 01 Prompts & Latent → 02a Model & Loaders → 02b Model & Loaders → 04 Pass 1: 1 MP (50st fast 50) → 05 Pass 2: 2 MP HiRes (9st refine)\n\n**Controls (edit here):**\n- Positive Prompt (3-paragraph prose)\n- Negative Prompt\n- Pass 1 Latent (1 MP)\n\n**Optional (select group + `Ctrl+B`):**\n- **03 Optional Style LoRA**"
       },
       "color": "#432",
       "bgcolor": "#653"

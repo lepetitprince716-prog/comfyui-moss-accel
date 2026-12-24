@@ -48,7 +48,14 @@
       ],
       "title": "MOSS-Image-Base DiT (INT8 convrot)",
       "properties": {
-        "Node name for S&R": "UNETLoader"
+        "Node name for S&R": "UNETLoader",
+        "models": [
+          {
+            "name": "moss_image_base_int8_convrot.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/diffusion_models/moss_image_base_int8_convrot.safetensors",
+            "directory": "diffusion_models"
+          }
+        ]
       },
       "widgets_values": [
         "moss_image_base_int8_convrot.safetensors",
@@ -336,14 +343,14 @@
     },
     {
       "id": 5,
-      "type": "MOSSRowW8A16CLIPLoader",
+      "type": "CLIPLoader",
       "pos": [
         520,
         760
       ],
       "size": [
         320,
-        58
+        106
       ],
       "flags": {},
       "order": 5,
@@ -353,10 +360,29 @@
           "localized_name": "clip_name",
           "name": "clip_name",
           "type": "COMBO",
-          "link": null,
           "widget": {
             "name": "clip_name"
-          }
+          },
+          "link": null
+        },
+        {
+          "localized_name": "type",
+          "name": "type",
+          "type": "COMBO",
+          "widget": {
+            "name": "type"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "device",
+          "name": "device",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "device"
+          },
+          "link": null
         }
       ],
       "outputs": [
@@ -370,15 +396,26 @@
           ]
         }
       ],
-      "title": "Row-W8A16 Slim TE (7.94 GB)",
+      "title": "Text encoder (official INT8)",
       "properties": {
-        "Node name for S&R": "MOSSRowW8A16CLIPLoader"
+        "Node name for S&R": "CLIPLoader",
+        "models": [
+          {
+            "name": "qwen3.5_9b_int8_convrot.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/text_encoders/qwen3.5_9b_int8_convrot.safetensors",
+            "directory": "text_encoders"
+          }
+        ]
       },
       "widgets_values": [
-        "qwen3.5_9b_row_w8a16_slim.safetensors"
+        "qwen3.5_9b_int8_convrot.safetensors",
+        "moss_image",
+        "default"
       ],
       "widgets_values_named": {
-        "clip_name": "qwen3.5_9b_row_w8a16_slim.safetensors"
+        "clip_name": "qwen3.5_9b_int8_convrot.safetensors",
+        "type": "moss_image",
+        "device": "default"
       }
     },
     {
@@ -418,7 +455,14 @@
       ],
       "title": "Flux2 VAE (small)",
       "properties": {
-        "Node name for S&R": "VAELoader"
+        "Node name for S&R": "VAELoader",
+        "models": [
+          {
+            "name": "flux2-vae_small.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/vae/flux2-vae_small.safetensors",
+            "directory": "vae"
+          }
+        ]
       },
       "widgets_values": [
         "flux2-vae_small.safetensors"
@@ -937,10 +981,10 @@
         "cwc_role": "guide"
       },
       "widgets_values": [
-        "# Base • Training-free reference\n\n20 Euler steps: 13 full CFG + 7 positive-only (33 NFE). No speed LoRA required.\n\nSelect the Base INT8 model, Row-W8A16 text encoder and FLUX.2 VAE. To add LoRAs trained on MOSS-Image-Base, enable one or both LoRA loader nodes.\n\nKeep the same seed, resolution and prompt when comparing details such as hands and lettering."
+        "# Base • Training-free reference\n\n20 Euler steps: 13 full CFG + 7 positive-only (33 NFE). No speed LoRA required.\n\nTo add LoRAs trained on MOSS-Image-Base, enable one or both LoRA loader nodes.\n\nKeep the same seed, resolution and prompt when comparing details such as hands and lettering."
       ],
       "widgets_values_named": {
-        "text": "# Base • Training-free reference\n\n20 Euler steps: 13 full CFG + 7 positive-only (33 NFE). No speed LoRA required.\n\nSelect the Base INT8 model, Row-W8A16 text encoder and FLUX.2 VAE. To add LoRAs trained on MOSS-Image-Base, enable one or both LoRA loader nodes.\n\nKeep the same seed, resolution and prompt when comparing details such as hands and lettering."
+        "text": "# Base • Training-free reference\n\n20 Euler steps: 13 full CFG + 7 positive-only (33 NFE). No speed LoRA required.\n\nTo add LoRAs trained on MOSS-Image-Base, enable one or both LoRA loader nodes.\n\nKeep the same seed, resolution and prompt when comparing details such as hands and lettering."
       },
       "color": "#432",
       "bgcolor": "#653"

@@ -18,13 +18,13 @@
   },
   "2": {
     "inputs": {
-      "clip_name": "qwen3.5_9b.safetensors",
+      "clip_name": "qwen3.5_9b_int8_convrot.safetensors",
       "type": "moss_image",
       "device": "default"
     },
     "class_type": "CLIPLoader",
     "_meta": {
-      "title": "Qwen3.5 9B text encoder"
+      "title": "Text encoder (official INT8)"
     }
   },
   "3": {
@@ -255,7 +255,7 @@
   },
   "17": {
     "inputs": {
-      "vae_name": "flux2_vae.safetensors"
+      "vae_name": "flux2-vae_small.safetensors"
     },
     "class_type": "VAELoader",
     "_meta": {

@@ -48,7 +48,14 @@
       ],
       "title": "MOSS-Image-Base DiT (INT8 convrot)",
       "properties": {
-        "Node name for S&R": "UNETLoader"
+        "Node name for S&R": "UNETLoader",
+        "models": [
+          {
+            "name": "moss_image_base_int8_convrot.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/diffusion_models/moss_image_base_int8_convrot.safetensors",
+            "directory": "diffusion_models"
+          }
+        ]
       },
       "widgets_values": [
         "moss_image_base_int8_convrot.safetensors",
@@ -157,12 +164,19 @@
       ],
       "title": "MOSS Quant LoRA Delivery (pick Turbo LoRA in speed slot)",
       "properties": {
-        "Node name for S&R": "MOSSQuantLoRADelivery"
+        "Node name for S&R": "MOSSQuantLoRADelivery",
+        "models": [
+          {
+            "name": "moss_base_turbo_v1_split_qkv.safetensors",
+            "url": "https://huggingface.co/kefallrain/comfyui-moss-accel/resolve/main/loras/moss_base_turbo_v1_split_qkv.safetensors",
+            "directory": "loras"
+          }
+        ]
       },
       "widgets_values": [
         "(none)",
         1.0,
-        "(none)",
+        "moss_base_turbo_v1_split_qkv.safetensors",
         1.0,
         "(none)",
         1.0,
@@ -171,7 +185,7 @@
       "widgets_values_named": {
         "style": "(none)",
         "style_strength": 1.0,
-        "speed": "(none)",
+        "speed": "moss_base_turbo_v1_split_qkv.safetensors",
         "speed_strength": 1.0,
         "character": "(none)",
         "character_strength": 1.0,
@@ -244,14 +258,14 @@
     },
     {
       "id": 5,
-      "type": "MOSSRowW8A16CLIPLoader",
+      "type": "CLIPLoader",
       "pos": [
         520,
         760
       ],
       "size": [
         320,
-        58
+        106
       ],
       "flags": {},
       "order": 4,
@@ -261,10 +275,29 @@
           "localized_name": "clip_name",
           "name": "clip_name",
           "type": "COMBO",
-          "link": null,
           "widget": {
             "name": "clip_name"
-          }
+          },
+          "link": null
+        },
+        {
+          "localized_name": "type",
+          "name": "type",
+          "type": "COMBO",
+          "widget": {
+            "name": "type"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "device",
+          "name": "device",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "device"
+          },
+          "link": null
         }
       ],
       "outputs": [
@@ -277,15 +310,26 @@
           ]
         }
       ],
-      "title": "Row-W8A16 Slim TE (7.94 GB)",
+      "title": "Text encoder (official INT8)",
       "properties": {
-        "Node name for S&R": "MOSSRowW8A16CLIPLoader"
+        "Node name for S&R": "CLIPLoader",
+        "models": [
+          {
+            "name": "qwen3.5_9b_int8_convrot.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/text_encoders/qwen3.5_9b_int8_convrot.safetensors",
+            "directory": "text_encoders"
+          }
+        ]
       },
       "widgets_values": [
-        "qwen3.5_9b_row_w8a16_slim.safetensors"
+        "qwen3.5_9b_int8_convrot.safetensors",
+        "moss_image",
+        "default"
       ],
       "widgets_values_named": {
-        "clip_name": "qwen3.5_9b_row_w8a16_slim.safetensors"
+        "clip_name": "qwen3.5_9b_int8_convrot.safetensors",
+        "type": "moss_image",
+        "device": "default"
       }
     },
     {
@@ -325,7 +369,14 @@
       ],
       "title": "Flux2 VAE (small)",
       "properties": {
-        "Node name for S&R": "VAELoader"
+        "Node name for S&R": "VAELoader",
+        "models": [
+          {
+            "name": "flux2-vae_small.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/vae/flux2-vae_small.safetensors",
+            "directory": "vae"
+          }
+        ]
       },
       "widgets_values": [
         "flux2-vae_small.safetensors"
@@ -835,10 +886,10 @@
         "cwc_role": "guide"
       },
       "widgets_values": [
-        "## MOSS-Image-Base Turbo v1 LoRA (10 NFE over Stock Base INT8)\n\n- Select **`moss_base_turbo_v1_split_qkv.safetensors`** (recommended, faster) or `moss_base_turbo_v1_comfy_fused_qkv.safetensors` in the **`speed`** slot at strength `1.0`.\n- Optionally select any standard MOSS-Image-Base style LoRA in **`style`** (`packed_bf16` mode).\n- **Sampler & Schedule:** `euler` + `MOSSTailDenseScheduler` (**10 steps**, `shift=5.0`, **`tail_power=1.4`**; use `8` steps for drafts or `tail_power=1.0` for legacy `simple`) with single-pass **`BasicGuider`** (no negative text encode)."
+        "## MOSS-Image-Base Turbo v1 LoRA (10 NFE over Stock Base INT8)\n\n- The **`speed`** slot holds **`moss_base_turbo_v1_split_qkv.safetensors`** at strength `1.0`. Keep it there.\n- Optionally select any standard MOSS-Image-Base style LoRA in **`style`** (`packed_bf16` mode).\n- **Sampler & Schedule:** `euler` + `MOSSTailDenseScheduler` (**10 steps**, `shift=5.0`, **`tail_power=1.4`**; use `8` steps for drafts or `tail_power=1.0` for legacy `simple`) with single-pass **`BasicGuider`** (no negative text encode)."
       ],
       "widgets_values_named": {
-        "text": "## MOSS-Image-Base Turbo v1 LoRA (10 NFE over Stock Base INT8)\n\n- Select **`moss_base_turbo_v1_split_qkv.safetensors`** (recommended, faster) or `moss_base_turbo_v1_comfy_fused_qkv.safetensors` in the **`speed`** slot at strength `1.0`.\n- Optionally select any standard MOSS-Image-Base style LoRA in **`style`** (`packed_bf16` mode).\n- **Sampler & Schedule:** `euler` + `MOSSTailDenseScheduler` (**10 steps**, `shift=5.0`, **`tail_power=1.4`**; use `8` steps for drafts or `tail_power=1.0` for legacy `simple`) with single-pass **`BasicGuider`** (no negative text encode)."
+        "text": "## MOSS-Image-Base Turbo v1 LoRA (10 NFE over Stock Base INT8)\n\n- The **`speed`** slot holds **`moss_base_turbo_v1_split_qkv.safetensors`** at strength `1.0`. Keep it there.\n- Optionally select any standard MOSS-Image-Base style LoRA in **`style`** (`packed_bf16` mode).\n- **Sampler & Schedule:** `euler` + `MOSSTailDenseScheduler` (**10 steps**, `shift=5.0`, **`tail_power=1.4`**; use `8` steps for drafts or `tail_power=1.0` for legacy `simple`) with single-pass **`BasicGuider`** (no negative text encode)."
       },
       "color": "#432",
       "bgcolor": "#653"

@@ -16,6 +16,7 @@ from unittest.mock import patch
 _ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORKFLOW_DIR = _ROOT / "workflows"
 API_FILES = sorted(WORKFLOW_DIR.glob("*.api.json"))
+MODEL_FILES = json.loads((_ROOT / "models.json").read_text(encoding="utf-8"))["files"]
 
 # The node IDs this package registers (node.py, MOSSImageAccelerateExtension). Importing node.py needs
 # comfy_api and folder_paths, so the list is kept here; the two new workflow tests below fail if a MOSS*
@@ -143,7 +144,7 @@ def _moss_input_types():
     package = plan.__package__
     with patch.dict(sys.modules, {
         "comfy_api.latest": types.SimpleNamespace(io=io, ComfyExtension=object),
-        "folder_paths": types.SimpleNamespace(get_filename_list=lambda kind: []),
+        "folder_paths": types.SimpleNamespace(get_filename_list=lambda kind: [f["name"] for f in MODEL_FILES if f["folder"] == kind]),
         f"{package}.runtime": types.ModuleType(f"{package}.runtime"),
         f"{package}.slim_te": types.ModuleType(f"{package}.slim_te"),
     }):
@@ -391,7 +392,7 @@ class Tcfg20WorkflowTest(unittest.TestCase):
                 "UNETLoader",
                 "ModelSamplingAuraFlow",
                 "SkipLayerGuidanceDiTSimple",
-                "MOSSRowW8A16CLIPLoader",
+                "CLIPLoader",
                 "VAELoader",
                 "CLIPTextEncode",
                 "EmptyFlux2LatentImage",
@@ -405,10 +406,10 @@ class Tcfg20WorkflowTest(unittest.TestCase):
 
     def test_model_files(self):
         _, unet = single_node(self.workflow, "UNETLoader", self.name)
-        _, clip = single_node(self.workflow, "MOSSRowW8A16CLIPLoader", self.name)
+        _, clip = single_node(self.workflow, "CLIPLoader", self.name)
         _, vae = single_node(self.workflow, "VAELoader", self.name)
         self.assertEqual(unet["inputs"]["unet_name"], "moss_image_base_int8_convrot.safetensors")
-        self.assertEqual(clip["inputs"]["clip_name"], "qwen3.5_9b_row_w8a16_slim.safetensors")
+        self.assertEqual(clip["inputs"]["clip_name"], "qwen3.5_9b_int8_convrot.safetensors")
         self.assertEqual(vae["inputs"]["vae_name"], "flux2-vae_small.safetensors")
 
     def test_flow_shift_and_slg_block_22(self):
@@ -476,7 +477,7 @@ class Ab2WorkflowTest(unittest.TestCase):
                 "UNETLoader",
                 "ModelSamplingAuraFlow",
                 "SkipLayerGuidanceDiTSimple",
-                "MOSSRowW8A16CLIPLoader",
+                "CLIPLoader",
                 "VAELoader",
                 "CLIPTextEncode",
                 "EmptyFlux2LatentImage",
@@ -494,10 +495,10 @@ class Ab2WorkflowTest(unittest.TestCase):
 
     def test_model_files(self):
         _, unet = single_node(self.workflow, "UNETLoader", self.name)
-        _, clip = single_node(self.workflow, "MOSSRowW8A16CLIPLoader", self.name)
+        _, clip = single_node(self.workflow, "CLIPLoader", self.name)
         _, vae = single_node(self.workflow, "VAELoader", self.name)
         self.assertEqual(unet["inputs"]["unet_name"], "moss_image_base_int8_convrot.safetensors")
-        self.assertEqual(clip["inputs"]["clip_name"], "qwen3.5_9b_row_w8a16_slim.safetensors")
+        self.assertEqual(clip["inputs"]["clip_name"], "qwen3.5_9b_int8_convrot.safetensors")
         self.assertEqual(vae["inputs"]["vae_name"], "flux2-vae_small.safetensors")
 
     def test_flow_shift_and_slg_block_22(self):
@@ -835,23 +836,23 @@ class CanvasWorkflowFilesTest(unittest.TestCase):
 
     def test_v2_canvas_presets_and_nodes_match_spec(self):
         expected = {
-            "moss_base_tcfg20.json": ("tcfg_20", {"MOSSRowW8A16CLIPLoader", "MOSSImageAccelerate", "KSampler"}),
+            "moss_base_tcfg20.json": ("tcfg_20", {"CLIPLoader", "MOSSImageAccelerate", "KSampler"}),
             "moss_base_ab2_24nfe.json": (
                 "tcfg_15",
-                {"MOSSRowW8A16CLIPLoader", "MOSSImageAccelerate", "MOSSPinnedTCFGScheduler", "MOSSRestartedAB2Sampler", "SamplerCustomAdvanced"},
+                {"CLIPLoader", "MOSSImageAccelerate", "MOSSPinnedTCFGScheduler", "MOSSRestartedAB2Sampler", "SamplerCustomAdvanced"},
             ),
             "moss_base_ab2_20nfe.json": (
                 "tcfg_15_reuse20",
-                {"MOSSRowW8A16CLIPLoader", "MOSSImageAccelerate", "MOSSPinnedTCFGScheduler", "MOSSRestartedAB2Sampler", "SamplerCustomAdvanced"},
+                {"CLIPLoader", "MOSSImageAccelerate", "MOSSPinnedTCFGScheduler", "MOSSRestartedAB2Sampler", "SamplerCustomAdvanced"},
             ),
             "moss_base_ab2_17nfe.json": (
                 "exact",
-                {"MOSSRowW8A16CLIPLoader", "MOSSImageAccelerate", "ManualSigmas", "MOSSRestartedAB2Sampler", "SamplerCustomAdvanced"},
+                {"CLIPLoader", "MOSSImageAccelerate", "ManualSigmas", "MOSSRestartedAB2Sampler", "SamplerCustomAdvanced"},
             ),
             "moss_base_quant_lora_ab2_24nfe.json": (
                 "tcfg_15",
                 {
-                    "MOSSRowW8A16CLIPLoader",
+                    "CLIPLoader",
                     "MOSSQuantLoRADelivery",
                     "MOSSImageAccelerate",
                     "MOSSPinnedTCFGScheduler",
@@ -941,8 +942,8 @@ class TurboWorkflowTest(unittest.TestCase):
     """Verify bundled MOSS-Image-Base Turbo v1 (10-NFE BasicGuider + tail-dense) API and canvas workflows."""
 
     CASES = (
-        ("moss_base_turbo_10nfe", "moss_base_turbo_v1_int8_convrot.safetensors"),
-        ("moss_base_turbo_lora_10nfe", "moss_image_base_int8_convrot.safetensors"),
+        ("moss_base_turbo_10nfe", "moss_base_turbo_v1_int8_convrot.safetensors", "(none)"),
+        ("moss_base_turbo_lora_10nfe", "moss_image_base_int8_convrot.safetensors", "moss_base_turbo_v1_split_qkv.safetensors"),
     )
 
     def test_api_workflows_ship_and_match_10nfe_turbo_spec(self):
@@ -950,7 +951,7 @@ class TurboWorkflowTest(unittest.TestCase):
             "UNETLoader",
             "MOSSQuantLoRADelivery",
             "ModelSamplingAuraFlow",
-            "MOSSRowW8A16CLIPLoader",
+            "CLIPLoader",
             "VAELoader",
             "CLIPTextEncode",
             "EmptyFlux2LatentImage",
@@ -962,7 +963,7 @@ class TurboWorkflowTest(unittest.TestCase):
             "VAEDecode",
             "SaveImage",
         }
-        for stem, unet_name in self.CASES:
+        for stem, unet_name, speed in self.CASES:
             name = f"{stem}.api.json"
             wf = load_workflow(WORKFLOW_DIR / name)
             self.assertEqual({node["class_type"] for node in wf.values()}, expected_types, name)
@@ -971,7 +972,7 @@ class TurboWorkflowTest(unittest.TestCase):
             self.assertEqual(unet["inputs"]["unet_name"], unet_name, name)
             _, qlora = single_node(wf, "MOSSQuantLoRADelivery", name)
             self.assertEqual(qlora["inputs"]["mode"], "packed_bf16", name)
-            self.assertEqual((qlora["inputs"]["style"], qlora["inputs"]["speed"], qlora["inputs"]["character"]), ("(none)", "(none)", "(none)"), name)
+            self.assertEqual((qlora["inputs"]["style"], qlora["inputs"]["speed"], qlora["inputs"]["character"]), ("(none)", speed, "(none)"), name)
             _, aura = single_node(wf, "ModelSamplingAuraFlow", name)
             self.assertEqual(aura["inputs"]["shift"], 5.0, name)
             self.assertEqual(aura["inputs"]["sampling"], "flow", name)
@@ -989,7 +990,7 @@ class TurboWorkflowTest(unittest.TestCase):
             self.assertEqual(source_of(wf, "SamplerCustomAdvanced", "sigmas", name), "MOSSTailDenseScheduler")
 
     def test_canvas_workflows_ship_and_match_10nfe_turbo_spec(self):
-        for stem, unet_name in self.CASES:
+        for stem, unet_name, speed in self.CASES:
             name = f"{stem}.json"
             wf = load_workflow(WORKFLOW_DIR / name)
             clip_nodes = [n for n in wf["nodes"] if n["type"] == "CLIPTextEncode"]
@@ -1002,7 +1003,7 @@ class TurboWorkflowTest(unittest.TestCase):
             self.assertEqual(nodes_by_type["UNETLoader"]["widgets_values_named"]["unet_name"], unet_name, name)
             qlora = nodes_by_type["MOSSQuantLoRADelivery"]["widgets_values_named"]
             self.assertEqual(qlora["mode"], "packed_bf16", name)
-            self.assertEqual((qlora["style"], qlora["speed"], qlora["character"]), ("(none)", "(none)", "(none)"), name)
+            self.assertEqual((qlora["style"], qlora["speed"], qlora["character"]), ("(none)", speed, "(none)"), name)
             sched_node = nodes_by_type["MOSSTailDenseScheduler"]
             self.assertEqual(sched_node["widgets_values"], [10, 5.0, 1.4], name)
             self.assertEqual(
@@ -1015,6 +1016,58 @@ class TurboWorkflowTest(unittest.TestCase):
             self.assertIn("MOSSTailDenseScheduler", note, name)
             self.assertIn("BasicGuider", note, name)
             self.assertNotIn("euler` + `simple", note, name)
+
+
+class ModelFilesTest(unittest.TestCase):
+    """Every file a workflow loads can be downloaded: models.json says where, and the canvas says the same."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.manifest = json.loads((_ROOT / "models.json").read_text(encoding="utf-8"))
+        cls.files = {f["name"]: f for f in MODEL_FILES}
+
+    @staticmethod
+    def loaded(values):
+        return {v for v in values if isinstance(v, str) and v.endswith(".safetensors")}
+
+    def test_every_workflow_loads_exactly_its_listed_files(self):
+        listed = self.manifest["workflows"]
+        unreleased = self.manifest["unreleased"]
+        self.assertEqual(set(unreleased), {"moss_base_turbo_v13_8nfe"})
+        self.assertEqual({p.name.split(".")[0] for p in WORKFLOW_DIR.glob("*.json")}, set(listed) | set(unreleased))
+        for path in sorted(WORKFLOW_DIR.glob("*.json")):
+            stem, graph = path.name.split(".")[0], load_workflow(path)
+            if path in API_FILES:
+                found = self.loaded(v for n in graph.values() for v in n["inputs"].values() if not is_link(v))
+            else:
+                found = self.loaded(v for n in graph["nodes"] if n.get("mode", 0) == 0 for v in n.get("widgets_values") or [])
+            if stem in unreleased:
+                self.assertEqual(found - set(self.files), set(unreleased[stem]), path.name)
+            else:
+                self.assertEqual(found, set(listed[stem]), path.name)
+
+    def test_canvas_download_links_are_the_listed_ones(self):
+        for path in sorted(set(WORKFLOW_DIR.glob("*.json")) - set(API_FILES)):
+            for node in load_workflow(path)["nodes"]:
+                want = [] if node.get("mode", 0) else [
+                    {"name": v, "url": self.files[v]["url"], "directory": self.files[v]["folder"]}
+                    for v in node.get("widgets_values") or [] if isinstance(v, str) and v in self.files]
+                self.assertEqual(node.get("properties", {}).get("models", []), want, f"{path.name}: node {node['id']}")
+
+    def test_entries_are_complete(self):
+        for f in self.files.values():
+            self.assertEqual(set(f), {"name", "folder", "bytes", "sha256", "url"}, f["name"])
+            self.assertRegex(f["sha256"], r"^[0-9a-f]{64}$")
+            self.assertTrue(f["url"].startswith(("https://huggingface.co/", "https://civitai.com/api/download/")), f["url"])
+            self.assertGreater(f["bytes"], 0)
+
+    def test_the_agent_guide_lists_the_starter_files(self):
+        guide = (_ROOT / "AGENT_SETUP.md").read_text(encoding="utf-8")
+        for name in self.manifest["workflows"]["moss_base_guide_17nfe"]:
+            f = self.files[name]
+            self.assertIn(f"| [{name}]({f['url']}) | `{f['folder']}` | {f['bytes']} | `{f['sha256']}` |", guide)
+        for name in self.manifest["workflows"]:
+            self.assertIn(f"`{name}`", guide)
 
 
 if __name__ == "__main__":

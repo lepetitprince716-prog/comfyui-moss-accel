@@ -44,11 +44,13 @@
   },
   "5": {
     "inputs": {
-      "clip_name": "qwen3.5_9b_row_w8a16_slim.safetensors"
+      "clip_name": "qwen3.5_9b_int8_convrot.safetensors",
+      "type": "moss_image",
+      "device": "default"
     },
-    "class_type": "MOSSRowW8A16CLIPLoader",
+    "class_type": "CLIPLoader",
     "_meta": {
-      "title": "Row-W8A16 Slim TE (7.94 GB)"
+      "title": "Text encoder (official INT8)"
     }
   },
   "6": {

@@ -1027,17 +1027,24 @@
           ]
         }
       ],
-      "title": "Text encoder",
+      "title": "Text encoder (official INT8)",
       "properties": {
-        "Node name for S&R": "CLIPLoader"
+        "Node name for S&R": "CLIPLoader",
+        "models": [
+          {
+            "name": "qwen3.5_9b_int8_convrot.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/text_encoders/qwen3.5_9b_int8_convrot.safetensors",
+            "directory": "text_encoders"
+          }
+        ]
       },
       "widgets_values": [
-        "qwen3.5_9b.safetensors",
+        "qwen3.5_9b_int8_convrot.safetensors",
         "moss_image",
         "default"
       ],
       "widgets_values_named": {
-        "clip_name": "qwen3.5_9b.safetensors",
+        "clip_name": "qwen3.5_9b_int8_convrot.safetensors",
         "type": "moss_image",
         "device": "default"
       }
@@ -1451,14 +1458,21 @@
       ],
       "title": "MOSS-Image DiT",
       "properties": {
-        "Node name for S&R": "UNETLoader"
+        "Node name for S&R": "UNETLoader",
+        "models": [
+          {
+            "name": "moss_image_sft_int8_convrot.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/diffusion_models/moss_image_sft_int8_convrot.safetensors",
+            "directory": "diffusion_models"
+          }
+        ]
       },
       "widgets_values": [
-        "moss_image.safetensors",
+        "moss_image_sft_int8_convrot.safetensors",
         "default"
       ],
       "widgets_values_named": {
-        "unet_name": "moss_image.safetensors",
+        "unet_name": "moss_image_sft_int8_convrot.safetensors",
         "weight_dtype": "default"
       }
     },
@@ -1803,13 +1817,20 @@
       ],
       "title": "VAE",
       "properties": {
-        "Node name for S&R": "VAELoader"
+        "Node name for S&R": "VAELoader",
+        "models": [
+          {
+            "name": "flux2-vae_small.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MOSS-Image/resolve/main/vae/flux2-vae_small.safetensors",
+            "directory": "vae"
+          }
+        ]
       },
       "widgets_values": [
-        "flux2_vae.safetensors"
+        "flux2-vae_small.safetensors"
       ],
       "widgets_values_named": {
-        "vae_name": "flux2_vae.safetensors"
+        "vae_name": "flux2-vae_small.safetensors"
       }
     }
   ],

@@ -82,9 +82,14 @@ class WorkflowSchemaInComfyTest(unittest.TestCase):
         return nodes.NODE_CLASS_MAPPINGS | {cls.__name__: cls for cls in extras}
 
     def test_every_workflow_uses_valid_comfyui_widget_values(self):
-        from test_workflows import check_workflow_widgets
+        import folder_paths
+        from test_workflows import MODEL_FILES, check_workflow_widgets
 
         node_classes = self.workflow_nodes()
+        listed = patch.object(folder_paths, "get_filename_list",
+                              lambda kind: [f["name"] for f in MODEL_FILES if f["folder"] == kind])
+        listed.start()
+        self.addCleanup(listed.stop)
 
         def visible_inputs(class_type):
             schema = node_classes[class_type].INPUT_TYPES()
